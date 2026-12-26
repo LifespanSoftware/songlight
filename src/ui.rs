@@ -1,5 +1,6 @@
 use eframe::egui::{self, *};
 use songlight::model::{preset_name, Config, Effect, Light, Mode, OutputKind, Rgb, Role, PRESETS};
+use songlight::update::{self, Ask, Phase, Updates};
 use songlight::{dmx, palette, engine::Look, lock, music::MusicState, Live, Shared};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -80,9 +81,12 @@ impl eframe::App for App {
             Page::Show => self.show_page(ui, &mut cfg, &live, &music),
             Page::Lights => page(ui, |ui| self.lights_page(ui, &mut cfg)),
             Page::Connection => page(ui, |ui| self.connection_page(ui, &mut cfg, &live, &music)),
-            Page::About => page(ui, about_page),
+            Page::About => page(ui, |ui| self.about_page(ui, &mut cfg)),
         });
 
+        if lock(&self.shared.update).restart {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
         if cfg != before {
             *lock(&self.shared.cfg) = cfg.clone();
         }
@@ -119,6 +123,13 @@ impl App {
                     || (!ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::B)))
                 {
                     self.shared.blackout.store(!dark, Ordering::Relaxed);
+                }
+                let u = lock(&self.shared.update).clone();
+                if let (Phase::Found | Phase::Ready(_), Some(r)) = (&u.phase, &u.release) {
+                    let text = format!("Version {} is ready", r.version);
+                    if self.page != Page::About && ui.button(text).on_hover_text("See what's new").clicked() {
+                        self.page = Page::About;
+                    }
                 }
                 ui.add_space(12.0);
                 let (text, colour) = match &live.output {
@@ -528,7 +539,74 @@ impl App {
     }
 }
 
-fn about_page(ui: &mut Ui) {
+impl App {
+    fn about_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        about(ui);
+        ui.add_space(32.0);
+        let u = lock(&self.shared.update).clone();
+        let ask = |a| lock(&self.shared.update).ask = Some(a);
+        heading(ui, "Updates", "New versions come from SongLight's releases on GitHub.");
+        for (mode, text) in [
+            (Updates::Auto, "Install automatically when SongLight closes"),
+            (Updates::Tell, "Tell me, and let me choose"),
+            (Updates::Off, "Don't check"),
+        ] {
+            if ui.radio(cfg.updates == mode, text).clicked() {
+                cfg.updates = mode;
+                if mode != Updates::Off {
+                    ask(Ask::Check);
+                }
+            }
+        }
+        ui.add_space(12.0);
+        let newer = u.release.as_ref().map(|r| r.version.as_str()).unwrap_or_default();
+        let own = update::installed();
+        let (text, colour) = match &u.phase {
+            Phase::Idle => ("Not checked yet".to_string(), MUTED),
+            Phase::Checking => ("Checking".into(), MUTED),
+            Phase::Latest => ("You have the newest version".into(), MUTED),
+            Phase::Found if !own => (format!("Version {newer} is ready. This copy wasn't installed, so download it from the Newest version link."), TEXT),
+            Phase::Found => (format!("Version {newer} is ready"), TEXT),
+            Phase::Downloading => (format!("Downloading version {newer}"), MUTED),
+            Phase::Ready(_) if cfg.updates == Updates::Auto => (format!("Version {newer} will be installed when you close SongLight"), TEXT),
+            Phase::Ready(_) => (format!("Version {newer} is ready"), TEXT),
+            Phase::Failed(e) => (e.clone(), WARN),
+        };
+        ui.label(RichText::new(text).color(colour));
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if own && matches!(u.phase, Phase::Found | Phase::Ready(_)) {
+                let b = Button::new(RichText::new("Update now").color(ROOM)).fill(TEXT).min_size(vec2(110.0, 34.0));
+                if ui.add(b).on_hover_text("SongLight closes for a moment and the lights go dark, then it opens again").clicked() {
+                    ask(Ask::Install);
+                }
+            }
+            let busy = matches!(u.phase, Phase::Checking | Phase::Downloading);
+            if ui.add_enabled(!busy, Button::new("Check now")).clicked() {
+                ask(Ask::Check);
+            }
+        });
+        if let Some(r) = &u.release {
+            ui.add_space(12.0);
+            ui.label(format!("New in version {}", r.version));
+            for line in update::plain_notes(&r.notes) {
+                ui.horizontal_top(|ui| {
+                    ui.label(RichText::new("•").color(MUTED));
+                    ui.add(Label::new(RichText::new(line).color(MUTED)).wrap());
+                });
+            }
+        }
+        legal(ui);
+    }
+}
+
+fn legal(ui: &mut Ui) {
+    ui.add_space(32.0);
+    ui.label(RichText::new("SongLight is not made or endorsed by Spotify. Spotify is a trademark of Spotify AB.").color(MUTED));
+    ui.label(RichText::new("Built with open source software. The licences are in THIRD_PARTY_LICENSES.txt, next to the app.").color(MUTED));
+}
+
+fn about(ui: &mut Ui) {
     heading(ui, "SongLight", &format!("Version {}", env!("CARGO_PKG_VERSION")));
     ui.label("DMX colour control for Windows that follows the song playing in Spotify.");
     ui.add_space(18.0);
@@ -542,9 +620,6 @@ fn about_page(ui: &mut Ui) {
     ui.hyperlink_to("What's new", concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/CHANGELOG.md"));
     ui.hyperlink_to("Newest version", concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"));
     ui.hyperlink_to("Report a problem", concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"));
-    ui.add_space(18.0);
-    ui.label(RichText::new("SongLight is not made or endorsed by Spotify. Spotify is a trademark of Spotify AB.").color(MUTED));
-    ui.label(RichText::new("Built with open source software. The licences are in THIRD_PARTY_LICENSES.txt, next to the app.").color(MUTED));
 }
 
 fn channel_editor(ui: &mut Ui, i: usize, l: &mut Light) {

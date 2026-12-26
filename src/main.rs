@@ -18,6 +18,8 @@ fn main() {
         std::thread::spawn(move || songlight::audio::run(s));
         let s = shared.clone();
         std::thread::spawn(move || songlight::music::run(s));
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::update::run(s));
     }
     #[cfg(not(windows))]
     ui::demo(shared.clone());
@@ -36,6 +38,8 @@ fn main() {
 
     shared.stop.store(true, Ordering::Relaxed);
     let _ = output.join();
+    #[cfg(windows)]
+    songlight::update::install(&shared);
     if let Err(e) = result {
         ui::fatal(&format!("SongLight could not open its window.\n\n{e}\n\nUpdating the graphics driver usually fixes this."));
     }

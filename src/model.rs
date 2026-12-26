@@ -1,4 +1,5 @@
 //! Settings: the lights, how they are connected, and how they behave.
+use crate::update::Updates;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -142,6 +143,7 @@ pub struct Config {
     pub beat_strength: f32,
     pub speed: f32,
     pub only_spotify: bool,
+    pub updates: Updates,
     /// Colours the user chose for particular songs.
     pub songs: BTreeMap<String, Vec<Rgb>>,
 }
@@ -165,6 +167,7 @@ impl Default for Config {
             beat_strength: 0.6,
             speed: 0.5,
             only_spotify: false,
+            updates: Updates::Auto,
             songs: BTreeMap::new(),
         }
     }

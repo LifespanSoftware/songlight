@@ -19,16 +19,20 @@ SongLight is new. If your adapter or lights don't behave, please [open an issue]
 
 The song's title and cover come from Windows' own media controls. The beat comes from the sound the PC is playing, so Spotify has to play through that PC. Nothing is recorded or sent anywhere.
 
+## Updates
+
+SongLight asks GitHub for the newest version when it opens and once a day after that. By default it downloads a new version in the background, checks it against the SHA-256 GitHub holds for that release, and installs it when you close the app, never during a show. Choose otherwise on the About page. The portable copy only tells you.
+
 ## Build it
 
-Install [Rust](https://rustup.rs), then:
+On Windows, `powershell -ExecutionPolicy Bypass -File build.ps1` does everything. It downloads pinned, checked copies of Rust, a C toolchain and NSIS into one folder (`songlight-tools`), installs nothing on the PC, and puts the finished files in `dist`.
+
+With your own [Rust](https://rustup.rs):
 
 ```
 cargo test --workspace
 cargo run
 ```
-
-To make the installer on Windows, install [NSIS](https://nsis.sourceforge.io) and run `powershell -ExecutionPolicy Bypass -File build.ps1`. The files appear in `dist`.
 
 ## Versions and releases
 

@@ -13,19 +13,16 @@ adds a workflow aimed at your runner. Do this **before** adding the runner:
 
 A spare PC or a virtual machine with nothing private on it is safest. GitHub's
 own Windows runners are free for public repositories, so changing `runs-on` in
-`.github/workflows/release.yml` to `windows-latest` avoids this risk entirely
-(add a step that installs NSIS).
+`.github/workflows/release.yml` to `windows-latest` avoids this risk entirely.
 
-## 2. Install the tools
+## 2. Tools
 
-In PowerShell, on the runner PC:
+The runner PC needs only Git and the GitHub CLI: `winget install Git.Git GitHub.cli`.
 
-```
-winget install Git.Git GitHub.cli NSIS.NSIS Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-Then open a new window and run `rustup default stable-x86_64-pc-windows-msvc`.
+The first build downloads everything else (about 500 MB) into the runner's own
+`_work/_tool/songlight-tools` folder. Each download is pinned and checked, and
+nothing is installed on the PC. Delete that folder to remove it all. To move to
+newer tools, change the versions and checksums in `toolkit.ps1`.
 
 ## 3. Add the runner
 
@@ -41,8 +38,8 @@ itself. A runner shared with private projects deserves extra care: see step 1.
 **Adding a new one:**
 
 1. Open **Settings > Actions > Runners > New self-hosted runner**, choose Windows x64 and follow the commands there.
-2. When it asks to run as a service, say yes and use **your own Windows account**. Rust is installed per person, so the default service account can't find it.
-3. Restart the service after installing any tool, so it sees it.
+2. When it asks to run as a service, say yes. The default account is fine.
+3. If you install a tool later, restart the service so it sees it.
 
 Don't share the runner's token. It is only for that one setup.
 

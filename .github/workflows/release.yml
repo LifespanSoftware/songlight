@@ -55,10 +55,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.new.outputs.version }}
         run: |
-          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          $text = cargo run --locked -q -p release '--' notes
-          if ($LASTEXITCODE -ne 0) { throw 'Could not read the notes' }
-          [IO.File]::WriteAllLines($notes, [string[]]$text)
-          gh release create "v$env:VERSION" dist/SongLight-Setup.exe dist/SongLight-Portable.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "SongLight $env:VERSION" --notes-file $notes
+          gh release create "v$env:VERSION" dist/SongLight-Setup.exe dist/SongLight-Portable.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "SongLight $env:VERSION" --notes-file dist/notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release' }

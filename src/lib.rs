@@ -4,6 +4,7 @@ pub mod engine;
 pub mod model;
 pub mod music;
 pub mod palette;
+pub mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,6 +18,7 @@ pub struct Shared {
     pub live: Mutex<Live>,
     pub blackout: AtomicBool,
     pub stop: AtomicBool,
+    pub update: Mutex<update::State>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -42,6 +44,7 @@ impl Shared {
             live: Default::default(),
             blackout: AtomicBool::new(false),
             stop: AtomicBool::new(false),
+            update: Default::default(),
             test: Mutex::new(None),
         })
     }

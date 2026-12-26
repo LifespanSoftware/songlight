@@ -26,6 +26,7 @@ GOOD TO KNOW
 - Beat flashes are limited to three a second. Lower Beat strength for a
   gentler show.
 - B turns blackout on and off.
+- New versions install when you close SongLight. Change this on About.
 - Settings are in %APPDATA%\SongLight\settings.json
 
 SOURCE CODE AND UPDATES

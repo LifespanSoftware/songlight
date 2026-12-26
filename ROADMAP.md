@@ -5,9 +5,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 
 ## Next
 
-- **Tell people about updates.** Look at this repository's newest release when the app opens, at most once a day, and show a quiet "Version x is ready" with what's new. Include a setting to turn it off.
-- **Install updates automatically.** Download the new installer, check it is genuine, and install it when the app closes, never during a show. Needs signed releases first.
-- **Sign the installer and app**, so Windows stops showing a SmartScreen warning. Needs a code-signing certificate, kept outside this repository.
+- **Sign the installer and app**, so Windows stops showing a SmartScreen warning and updates prove who made them. Needs a code-signing certificate, kept outside this repository.
 - **Try it on more hardware** and list the adapters and lights known to work.
 
 ## Lights and hardware
