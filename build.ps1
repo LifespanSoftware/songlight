@@ -8,10 +8,28 @@ function Run {
     if ($LASTEXITCODE -ne 0) { throw "$exe failed with code $LASTEXITCODE" }
 }
 
-$nsis = Get-Command makensis -ErrorAction SilentlyContinue
-if ($nsis) { $makensis = $nsis.Source } else { $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
-if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'Rust is missing. See docs/RUNNER.md.' }
-if (-not (Test-Path $makensis)) { throw 'NSIS is missing. See docs/RUNNER.md.' }
+# Find every tool first, so anything missing is reported together.
+function Find($name, $places) {
+    $found = Get-Command $name -ErrorAction SilentlyContinue
+    if ($found) { return $found.Source }
+    $places | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+$x86 = ${env:ProgramFiles(x86)}
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+$cargo = Find cargo "$cargoHome\bin\cargo.exe"
+$makensis = Find makensis "$x86\NSIS\makensis.exe"
+$vswhere = "$x86\Microsoft Visual Studio\Installer\vswhere.exe"
+$cpp = if (Test-Path $vswhere) { & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion }
+$sdk = Test-Path "$x86\Windows Kits\10\Lib\*\um\x64\kernel32.lib"
+
+$missing = @()
+if (-not $cargo) { $missing += 'Rust' }
+if (-not $cpp) { $missing += 'Visual Studio C++ build tools' }
+if (-not $sdk) { $missing += 'Windows SDK' }
+if (-not $makensis) { $missing += 'NSIS' }
+if ($env:GITHUB_ACTIONS -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { $missing += 'GitHub CLI' }
+if ($missing) { throw "Missing on this PC: $($missing -join ', '). See docs/RUNNER.md." }
+$env:Path = "$(Split-Path $cargo);$env:Path"
 
 $target = 'x86_64-pc-windows-msvc'
 Run cargo run --locked -p release '--' check
