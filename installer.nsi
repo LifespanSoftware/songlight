@@ -6,7 +6,7 @@ Unicode true
 !include LogicLib.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SongLight"
 Name "SongLight"
-OutFile "${DIST}/SongLight-Setup.exe"
+OutFile "SongLight-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\SongLight"
 InstallDirRegKey HKCU "${KEY}" InstallLocation
 RequestExecutionLevel user
@@ -38,6 +38,8 @@ VIAddVersionKey CompanyName "LifespanSoftware.com"
 !macroend
 
 ; The app starts this with /S /UPDATE as it closes, plus /RESTART to open it again.
+; From here on, files come from DIST.
+!cd "${DIST}"
 Var Upgrade
 
 Section
@@ -69,12 +71,12 @@ Section
   ${EndIf}
   SetOutPath "$INSTDIR"
   ; Unpack beside the old copy, then swap, so a power cut can't leave half a program.
-  File "/oname=SongLight.new" "${DIST}/SongLight.exe"
+  File "/oname=SongLight.new" "SongLight.exe"
   Delete "$INSTDIR\SongLight.exe"
   Rename "$INSTDIR\SongLight.new" "$INSTDIR\SongLight.exe"
-  File "${DIST}/README.txt"
-  File "${DIST}/LICENSE.txt"
-  File "${DIST}/THIRD_PARTY_LICENSES.txt"
+  File "README.txt"
+  File "LICENSE.txt"
+  File "THIRD_PARTY_LICENSES.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   ${If} $Upgrade == 0
     CreateShortcut "$SMPROGRAMS\SongLight.lnk" "$INSTDIR\SongLight.exe"
