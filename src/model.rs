@@ -1,0 +1,236 @@
+//! Settings: the lights, how they are connected, and how they behave.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub type Rgb = [u8; 3];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Role {
+    Dimmer,
+    Red,
+    Green,
+    Blue,
+    White,
+    Amber,
+    Uv,
+    /// Always sends the same value (strobe off, pan and tilt centred, and so on).
+    Fixed(u8),
+}
+
+impl Role {
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::Dimmer => "Dimmer",
+            Role::Red => "Red",
+            Role::Green => "Green",
+            Role::Blue => "Blue",
+            Role::White => "White",
+            Role::Amber => "Amber",
+            Role::Uv => "UV",
+            Role::Fixed(_) => "Fixed",
+        }
+    }
+    pub const ALL: [Role; 8] = [
+        Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Amber, Role::Uv, Role::Fixed(0),
+    ];
+}
+
+use Role::*;
+pub const PRESETS: &[(&str, &[Role])] = &[
+    ("RGB, 3 channels", &[Red, Green, Blue]),
+    ("RGBW, 4 channels", &[Red, Green, Blue, White]),
+    ("Dimmer + RGB, 4 channels", &[Dimmer, Red, Green, Blue]),
+    ("Dimmer + RGBW, 5 channels", &[Dimmer, Red, Green, Blue, White]),
+    ("RGBWA + UV, 6 channels", &[Red, Green, Blue, White, Amber, Uv]),
+    ("Dimmer + RGB par, 7 channels", &[Dimmer, Red, Green, Blue, Fixed(0), Fixed(0), Fixed(0)]),
+    ("Dimmer + RGBW par, 8 channels", &[Dimmer, Red, Green, Blue, White, Fixed(0), Fixed(0), Fixed(0)]),
+];
+
+pub fn preset_name(ch: &[Role]) -> Option<&'static str> {
+    PRESETS.iter().find(|(_, c)| *c == ch).map(|(n, _)| *n)
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Light {
+    pub name: String,
+    /// First DMX channel, 1 to 512.
+    pub address: u16,
+    pub channels: Vec<Role>,
+    /// Colour used in Colour mode.
+    pub colour: Rgb,
+}
+
+impl Light {
+    pub fn last(&self) -> usize {
+        self.address as usize + self.channels.len().max(1) - 1
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Mode {
+    Colour,
+    Auto,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Effect {
+    /// Picks one of the others to suit the music.
+    Smart,
+    Flow,
+    Pulse,
+    Chase,
+    Split,
+}
+
+impl Effect {
+    pub const ALL: [Effect; 5] = [Effect::Smart, Effect::Flow, Effect::Pulse, Effect::Chase, Effect::Split];
+    pub fn label(self) -> &'static str {
+        match self {
+            Effect::Smart => "Smart",
+            Effect::Flow => "Flow",
+            Effect::Pulse => "Pulse",
+            Effect::Chase => "Chase",
+            Effect::Split => "Split",
+        }
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            Effect::Smart => "Picks an effect to suit how lively the music is",
+            Effect::Flow => "Colours drift slowly across the lights",
+            Effect::Pulse => "All lights swell together on the beat",
+            Effect::Chase => "A bright light steps along on each beat",
+            Effect::Split => "Alternate lights swap colours on the beat",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum OutputKind {
+    Preview,
+    OpenDmx,
+    DmxPro,
+    ArtNet,
+    Sacn,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Output {
+    pub kind: OutputKind,
+    pub port: String,
+    /// Network box address. Empty means everyone on the network.
+    pub host: String,
+    pub universe: u16,
+}
+
+impl Default for Output {
+    fn default() -> Self {
+        Output { kind: OutputKind::Preview, port: String::new(), host: String::new(), universe: 1 }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub lights: Vec<Light>,
+    pub output: Output,
+    pub mode: Mode,
+    pub effect: Effect,
+    /// 0 to 1.
+    pub brightness: f32,
+    pub beat_strength: f32,
+    pub speed: f32,
+    pub only_spotify: bool,
+    /// Colours the user chose for particular songs.
+    pub songs: BTreeMap<String, Vec<Rgb>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let lights = (0..4)
+            .map(|i| Light {
+                name: format!("Light {}", i + 1),
+                address: 1 + i * 7,
+                channels: PRESETS[5].1.to_vec(),
+                colour: [255, 120, 30],
+            })
+            .collect();
+        Config {
+            lights,
+            output: Output::default(),
+            mode: Mode::Auto,
+            effect: Effect::Smart,
+            brightness: 1.0,
+            beat_strength: 0.6,
+            speed: 0.5,
+            only_spotify: false,
+            songs: BTreeMap::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn path() -> PathBuf {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("SongLight").join("settings.json")
+    }
+
+    pub fn load() -> Config {
+        let path = Self::path();
+        let Ok(text) = std::fs::read_to_string(&path) else { return Config::default() };
+        match serde_json::from_str::<Config>(&text) {
+            Ok(c) => c.cleaned(),
+            Err(_) => {
+                // Keep the unreadable file so nothing is lost.
+                let _ = std::fs::rename(&path, path.with_extension("broken.json"));
+                Config::default()
+            }
+        }
+    }
+
+    pub fn cleaned(mut self) -> Config {
+        let unit = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
+        self.brightness = unit(self.brightness);
+        self.beat_strength = unit(self.beat_strength);
+        self.speed = unit(self.speed);
+        for l in &mut self.lights {
+            l.address = l.address.clamp(1, 512);
+            l.channels.truncate(64);
+        }
+        self.songs.retain(|_, c| !c.is_empty());
+        self
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let path = Self::path();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// First address after every existing light, if `len` channels still fit.
+    pub fn next_address(&self, len: usize) -> Option<u16> {
+        let next = self.lights.iter().map(|l| l.last() + 1).max().unwrap_or(1);
+        (next + len.max(1) - 1 <= 512).then_some(next as u16)
+    }
+
+    /// What is wrong with a light's address, in words.
+    pub fn address_problem(&self, i: usize) -> Option<String> {
+        let l = &self.lights[i];
+        if l.last() > 512 {
+            return Some(format!("Runs past channel 512 (ends at {})", l.last()));
+        }
+        self.lights.iter().enumerate().find_map(|(j, o)| {
+            let overlaps = l.address as usize <= o.last() && o.address as usize <= l.last();
+            let copy = l.address == o.address && l.channels == o.channels; // deliberately doubled up
+            (j != i && overlaps && !copy).then(|| format!("Shares channels with {}", o.name))
+        })
+    }
+}

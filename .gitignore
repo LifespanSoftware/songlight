@@ -1,0 +1,9 @@
+/target
+/dist
+# Never commit secrets or signing keys
+.env*
+*.pem
+*.key
+*.pfx
+*.p12
+settings.json

@@ -1,0 +1,35 @@
+SONGLIGHT
+DMX colour control for Windows that follows the song playing in Spotify.
+Needs 64-bit Windows 10 (version 1809 or later) or Windows 11.
+
+START
+1. Open SongLight from the Start menu. (Using the zip instead of the
+   installer? Unzip it and open SongLight.exe.)
+   The app is not code-signed, so Windows may show a blue SmartScreen warning.
+2. Play a song in the Spotify app on the same PC. The lights on screen change
+   to the song's colours. This works before any DMX is connected.
+
+CONNECT YOUR LIGHTS
+1. Connection page: choose your adapter type, then its USB port or address.
+   Simple FTDI USB cables: Open DMX USB.   Enttec Pro: DMX USB Pro.
+   uDMX adapters are not supported.
+2. Lights page: give each light the same start address and channel layout as
+   the light itself. The manual lists the channels.
+3. Press Test to turn one light white. If the colours are wrong, open Channels
+   and change the order. If it stays dark, its dimmer or strobe channel may
+   need a different Fixed value.
+
+GOOD TO KNOW
+- Change a colour under a song and it is kept for that song.
+- The sound must play through this PC. If Spotify is playing on a phone or
+  speaker, the beat cannot be heard.
+- Beat flashes are limited to three a second. Lower Beat strength for a
+  gentler show.
+- B turns blackout on and off.
+- Settings are in %APPDATA%\SongLight\settings.json
+
+SOURCE CODE AND UPDATES
+https://github.com/LifespanSoftware/songlight
+
+Free to use, change and share under the MIT licence (LICENSE.txt).
+Copyright 2026 LifespanSoftware.com   https://lifespansoftware.com/

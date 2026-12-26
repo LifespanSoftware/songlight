@@ -1,0 +1,6 @@
+[package]
+name = "release"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Keeps the changelog and version number in step: one version a day"

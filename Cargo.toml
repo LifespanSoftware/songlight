@@ -1,0 +1,44 @@
+[workspace]
+members = ["tools/release"]
+
+[package]
+name = "songlight"
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/LifespanSoftware/songlight"
+homepage = "https://lifespansoftware.com/"
+authors = ["LifespanSoftware.com"]
+license = "MIT"
+publish = false
+description = "DMX colour controller for Windows that follows the song playing in Spotify"
+
+[lib]
+name = "songlight"
+path = "src/lib.rs"
+
+[[bin]]
+name = "SongLight"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serialport = { version = "4", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Media_Control", "Foundation", "Foundation_Collections", "Storage_Streams", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Threading", "Win32_Media", "Win32_Foundation", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Com_StructuredStorage", "Win32_Devices_Properties"] }
+
+[features]
+# Test builds only: listen to the default recording device, because Wine has no loopback.
+capture-test = []
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+panic = "unwind"
+
+[build-dependencies]
+winresource = "0.1"
