@@ -34,7 +34,7 @@ jobs:
           go=true
           if [ -n "$(git tag --list "v$version")" ]; then
             go=false
-            if ! git diff --quiet "v$version" HEAD -- src android assets build.rs installer.nsi Cargo.toml; then
+            if ! git diff --quiet "v$version" HEAD -- src android/src android/res android/assets android/AndroidManifest.xml assets build.rs installer.nsi Cargo.toml; then
               echo "::warning::The app has changed since v$version. Add it to the changelog to start a new version."
             else
               echo "v$version is already out. Nothing to do."
