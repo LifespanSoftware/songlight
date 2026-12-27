@@ -2,6 +2,7 @@
 use crate::audio::AudioState;
 use crate::model::{Config, Effect, Light, Mode, Rgb, Role};
 use crate::music::Track;
+use crate::shows;
 
 /// Colour (0 to 1 per part) and brightness of one light.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -21,6 +22,7 @@ pub struct Engine {
     smart: Effect,
     smart_age: f32,
     active: Option<Effect>,
+    show: shows::Player,
 }
 
 impl Default for Engine {
@@ -35,6 +37,7 @@ impl Default for Engine {
             smart: Effect::Flow,
             smart_age: 0.0,
             active: None,
+            show: Default::default(),
         }
     }
 }
@@ -48,7 +51,7 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 /// Colour at a point on the loop of palette colours. Blends stay fully bright.
-fn sample(p: &[[f32; 3]], at: f32) -> [f32; 3] {
+pub fn sample(p: &[[f32; 3]], at: f32) -> [f32; 3] {
     let x = at.rem_euclid(1.0) * p.len() as f32;
     let i = x as usize % p.len();
     // Rest on each colour, then cross to the next.
@@ -87,6 +90,12 @@ impl Engine {
 
         let (mut target, colour_time, level_time) = match (cfg.mode, track) {
             (Mode::Auto, Some(t)) => self.auto(dt, cfg, t, audio),
+            (Mode::Show, _) => {
+                self.active = None;
+                let show = shows::find(&cfg.show).unwrap_or(&shows::SHOWS[0]);
+                let beat = (audio.working && self.since_beat < 2.5).then_some(new_beat);
+                self.show.play(show, dt, n, cfg.speed, cfg.beat_strength, beat)
+            }
             _ => {
                 self.active = None;
                 (cfg.lights.iter().map(|l| Look { rgb: unit(l.colour), level: 1.0 }).collect(), 0.12, 0.12)

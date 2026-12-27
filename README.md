@@ -6,6 +6,7 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 
 - **Automatic mode** takes colours from each song's cover and moves the lights to the beat. No sign-in or key is needed.
 - **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
+- **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music.
 - **Colour mode** sets all the lights, or one at a time.
 - **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
 - **Any mix of lights**, from 3 channels up, on one 512-channel DMX universe.
@@ -13,7 +14,9 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 
 ## Install
 
-Download `SongLight-Setup.exe` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest) and open it. It needs 64-bit Windows 10 (version 1809 or later) or Windows 11, and no administrator password. The app isn't code-signed yet, so Windows may show a warning.
+Download `SongLight-Setup.exe` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest) and open it. It needs 64-bit Windows 10 (version 1809 or later) or Windows 11, and no administrator password. The first time it opens, it helps you set up your lights in three steps.
+
+The app isn't code-signed yet, so Chrome or Windows may warn about it or block the download. To check that a download is the real one, compare its SHA-256 with `SHA256SUMS.txt` on the release page.
 
 SongLight is new. If your adapter or lights don't behave, please [open an issue](https://github.com/LifespanSoftware/songlight/issues).
 

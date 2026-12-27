@@ -1,7 +1,9 @@
+mod setup;
+
 use eframe::egui::{self, *};
-use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, OutputKind, Rgb, Role, PRESETS};
+use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, Output, OutputKind, Rgb, Role, PRESETS};
 use songlight::update::{self, Ask, Phase, Updates};
-use songlight::{audio::AudioState, dmx, palette, engine::Look, lock, music::MusicState, remote, Live, Shared};
+use songlight::{audio::AudioState, dmx, palette, engine::Look, lock, music::MusicState, remote, shows, Live, Shared};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +38,7 @@ pub struct App {
     selected: Option<usize>,
     open_channels: Option<usize>,
     pair_when_ready: bool,
+    setup: Option<setup::Setup>,
 }
 
 impl App {
@@ -43,6 +46,7 @@ impl App {
         style(&cc.egui_ctx);
         let saved = lock(&shared.cfg).clone();
         App {
+            setup: (!saved.set_up).then(|| setup::Setup::new(&saved)),
             shared,
             page: Page::Show,
             saved,
@@ -77,16 +81,11 @@ impl eframe::App for App {
         let (music, audio) = self.shared.now();
         self.selected = self.selected.filter(|&i| i < cfg.lights.len());
 
-        Panel::top("bar")
-            .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(20, 12)))
-            .show(ui, |ui| self.bar(ui, &live));
-        CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
-            Page::Show => self.show_page(ui, &mut cfg, &live, &music, &audio),
-            Page::Lights => page(ui, |ui| self.lights_page(ui, &mut cfg)),
-            Page::Connection => page(ui, |ui| self.connection_page(ui, &mut cfg, &live, &music)),
-            Page::Phone => page(ui, |ui| self.phone_page(ui, &mut cfg)),
-            Page::About => page(ui, |ui| self.about_page(ui, &mut cfg)),
-        });
+        if let Some(s) = self.setup.take() {
+            CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| page(ui, |ui| self.setup = self.setup_page(ui, s, &mut cfg, &live, &music)));
+        } else {
+            self.pages(ui, &mut cfg, &live, &music, &audio);
+        }
 
         if lock(&self.shared.update).restart {
             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
@@ -107,6 +106,19 @@ impl eframe::App for App {
 }
 
 impl App {
+    fn pages(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
+        Panel::top("bar")
+            .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(20, 12)))
+            .show(ui, |ui| self.bar(ui, live));
+        CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
+            Page::Show => self.show_page(ui, cfg, live, music, audio),
+            Page::Lights => page(ui, |ui| self.lights_page(ui, cfg)),
+            Page::Connection => page(ui, |ui| self.connection_page(ui, cfg, live, music)),
+            Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
+            Page::About => page(ui, |ui| self.about_page(ui, cfg)),
+        });
+    }
+
     fn bar(&mut self, ui: &mut Ui, live: &Live) {
         ui.horizontal(|ui| {
             for (p, name) in [(Page::Show, "Show"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
@@ -165,6 +177,9 @@ impl App {
                     if choice(ui, cfg.mode == Mode::Auto, "Automatic").clicked() {
                         cfg.mode = Mode::Auto;
                     }
+                    if choice(ui, cfg.mode == Mode::Show, "Light shows").clicked() {
+                        cfg.mode = Mode::Show;
+                    }
                     if choice(ui, cfg.mode == Mode::Colour, "Colour").clicked() {
                         cfg.mode = Mode::Colour;
                     }
@@ -174,6 +189,7 @@ impl App {
                 ui.add_space(16.0);
                 match cfg.mode {
                     Mode::Auto => self.auto_controls(ui, cfg, live, music, audio),
+                    Mode::Show => show_controls(ui, cfg),
                     Mode::Colour => self.colour_controls(ui, cfg),
                 }
             });
@@ -401,6 +417,10 @@ impl App {
 
     fn lights_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
         heading(ui, "Lights", "Set each light to the same address and channel layout as its own display or switches.");
+        if ui.button("Set up step by step").on_hover_text("Answer three questions and test your lights").clicked() {
+            self.setup = Some(setup::Setup::new(cfg));
+        }
+        ui.add_space(12.0);
         let mut remove = None;
         for i in 0..cfg.lights.len() {
             let problem = cfg.address_problem(i);
@@ -487,38 +507,10 @@ impl App {
         match out.kind {
             OutputKind::Preview => {}
             OutputKind::OpenDmx | OutputKind::DmxPro => {
-                ui.horizontal(|ui| {
-                    ui.label("USB port");
-                    let shown = self.ports.iter().find(|p| p.0 == out.port).map(|p| p.1.clone());
-                    let shown = shown.unwrap_or_else(|| if out.port.is_empty() { "Choose".into() } else { format!("{} (not plugged in)", out.port) });
-                    ComboBox::from_id_salt("port").selected_text(shown).width(280.0).show_ui(ui, |ui| {
-                        for (id, name) in &self.ports {
-                            ui.selectable_value(&mut out.port, id.clone(), name);
-                        }
-                        if self.ports.is_empty() {
-                            ui.label("No USB adapter found");
-                        }
-                    });
-                    if ui.button("Look again").clicked() {
-                        self.ports = dmx::ports();
-                    }
-                });
-                if self.ports.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("No adapter found. Plug it in, install the maker's driver if it has one, then look again.").color(MUTED));
-                }
+                port_picker(ui, &mut self.ports, &mut out.port);
             }
             OutputKind::ArtNet | OutputKind::Sacn => {
-                ui.horizontal(|ui| {
-                    ui.label("Box address");
-                    ui.add(TextEdit::singleline(&mut out.host).hint_text("192.168.1.50").desired_width(180.0).margin(Margin::symmetric(8, 7)));
-                    ui.add_space(12.0);
-                    ui.label("Universe");
-                    let low = if out.kind == OutputKind::Sacn { 1 } else { 0 };
-                    ui.add(DragValue::new(&mut out.universe).range(low..=32767).speed(0.05));
-                });
-                ui.add_space(4.0);
-                ui.label(RichText::new("Leave the address empty to send to every box on the network.").color(MUTED));
+                box_address(ui, out);
             }
         }
         if let dmx::Status::Problem(p) = &live.output {
@@ -750,6 +742,44 @@ fn follow_picker(ui: &mut Ui, cfg: &mut Config, music: &MusicState, width: f32) 
     });
 }
 
+/// Which USB port the adapter is on.
+fn port_picker(ui: &mut Ui, ports: &mut Vec<(String, String)>, port: &mut String) {
+    ui.horizontal(|ui| {
+        ui.label("USB port");
+        let shown = ports.iter().find(|p| p.0 == *port).map(|p| p.1.clone());
+        let shown = shown.unwrap_or_else(|| if port.is_empty() { "Choose".into() } else { format!("{} (not plugged in)", port) });
+        ComboBox::from_id_salt("port").selected_text(shown).width(280.0).show_ui(ui, |ui| {
+            for (id, name) in ports.iter() {
+                ui.selectable_value(port, id.clone(), name);
+            }
+            if ports.is_empty() {
+                ui.label("No USB adapter found");
+            }
+        });
+        if ui.button("Look again").clicked() {
+            *ports = dmx::ports();
+        }
+    });
+    if ports.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new("No adapter found. Plug it in, install the maker's driver if it has one, then look again.").color(MUTED));
+    }
+}
+
+/// Where to find a network box.
+fn box_address(ui: &mut Ui, out: &mut Output) {
+    ui.horizontal(|ui| {
+        ui.label("Box address");
+        ui.add(TextEdit::singleline(&mut out.host).hint_text("192.168.1.50").desired_width(180.0).margin(Margin::symmetric(8, 7)));
+        ui.add_space(12.0);
+        ui.label("Universe");
+        let low = if out.kind == OutputKind::Sacn { 1 } else { 0 };
+        ui.add(DragValue::new(&mut out.universe).range(low..=32767).speed(0.05));
+    });
+    ui.add_space(4.0);
+    ui.label(RichText::new("Leave the address empty to send to every box on the network.").color(MUTED));
+}
+
 fn channel_editor(ui: &mut Ui, i: usize, l: &mut Light) {
     let first = l.address as usize;
     ui.with_layout(Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
@@ -827,6 +857,45 @@ fn choice(ui: &mut Ui, on: bool, text: &str) -> Response {
     let r = ui.add(b);
     r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
     r
+}
+
+/// Every ready-made show, each with its colours along the bottom.
+fn show_controls(ui: &mut Ui, cfg: &mut Config) {
+    for g in shows::Group::ALL {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(72.0, 34.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_width(72.0);
+                ui.label(RichText::new(g.label()).color(MUTED));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for s in shows::SHOWS.iter().filter(|s| s.group == g) {
+                    let r = choice(ui, cfg.show == s.id, s.name).on_hover_text(s.hint);
+                    let bar = Rect::from_min_max(pos2(r.rect.left() + 8.0, r.rect.bottom() - 5.0), pos2(r.rect.right() - 8.0, r.rect.bottom() - 2.0));
+                    let w = bar.width() / s.colours.len() as f32;
+                    for (i, c) in s.colours.iter().enumerate() {
+                        let at = Rect::from_min_size(pos2(bar.left() + w * i as f32, bar.top()), vec2(w, bar.height()));
+                        ui.painter().rect_filled(at, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+                    }
+                    if r.clicked() {
+                        cfg.show = s.id.into();
+                    }
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    ui.add_space(6.0);
+    let Some(s) = shows::find(&cfg.show) else { return };
+    let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
+    ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        slider(ui, "Speed", &mut cfg.speed);
+        if s.follows_beat() {
+            ui.add_space(20.0);
+            slider(ui, "Beat strength", &mut cfg.beat_strength);
+        }
+    });
 }
 
 fn slider(ui: &mut Ui, name: &str, v: &mut f32) {

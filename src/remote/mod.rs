@@ -4,7 +4,7 @@ pub mod crypto;
 use crate::audio::{AudioState, Detector};
 use crate::model::{Config, Effect, Mode, Rgb};
 use crate::music::{MusicState, Track};
-use crate::{dmx, lock, Shared};
+use crate::{dmx, lock, shows, Shared};
 use crypto::{hex, unhex, Channel};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -358,9 +358,13 @@ fn state(shared: &Shared, id: &str) -> Value {
         json!({ "title": t.title, "artist": t.artist, "player": t.player, "playing": t.playing,
                 "colours": cfg.songs.get(&t.key()).unwrap_or(&t.palette) })
     });
+    let all: Vec<Value> = shows::SHOWS
+        .iter()
+        .map(|s| json!({ "id": s.id, "name": s.name, "group": s.group.label(), "hint": s.hint, "colours": s.colours, "beat": s.follows_beat() }))
+        .collect();
     json!({
         "t": "state", "name": pc_name(), "version": env!("CARGO_PKG_VERSION"),
-        "mode": cfg.mode, "effect": cfg.effect, "now": live.effect,
+        "mode": cfg.mode, "effect": cfg.effect, "show": cfg.show, "shows": all, "now": live.effect,
         "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.speed,
         "blackout": shared.blackout.load(Ordering::Relaxed),
         "ok": ok, "output": output, "lights": lights, "song": song,
@@ -387,6 +391,7 @@ enum Message {
 struct Change {
     mode: Option<Mode>,
     effect: Option<Effect>,
+    show: Option<String>,
     brightness: Option<f32>,
     beat: Option<f32>,
     speed: Option<f32>,
@@ -407,6 +412,9 @@ fn apply(cfg: &mut Config, c: &Change) {
     set(&mut cfg.speed, c.speed);
     cfg.mode = c.mode.unwrap_or(cfg.mode);
     cfg.effect = c.effect.unwrap_or(cfg.effect);
+    if let Some(s) = c.show.as_deref().and_then(shows::find) {
+        cfg.show = s.id.into();
+    }
     if let Some(colour) = c.colour {
         for (i, l) in cfg.lights.iter_mut().enumerate() {
             if c.light.is_none_or(|n| n == i) {
@@ -552,6 +560,11 @@ mod tests {
         assert_eq!((cfg.mode, cfg.effect, cfg.brightness, cfg.speed), (Mode::Colour, Effect::Chase, 0.25, 1.0));
         assert_eq!((cfg.lights[2].colour, cfg.lights[1].colour), ([1, 2, 3], [255, 120, 30]));
         assert!(shared.blackout.load(Ordering::Relaxed));
+        c.send(json!({"t":"set","mode":"Show","show":"ocean"}));
+        c.send(json!({"t":"set","show":"no such show"}));
+        std::thread::sleep(Duration::from_millis(300));
+        let cfg = lock(&shared.cfg).clone();
+        assert_eq!((cfg.mode, cfg.show.as_str()), (Mode::Show, "ocean"));
         assert_eq!(cfg.phones.paired[0].name, "Test phone");
         assert!(lock(&shared.remote).is_connected(ID));
 

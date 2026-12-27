@@ -64,6 +64,10 @@ pc_says 'mode Colour' "switches to Colour"
 tap Blue
 pc_says 'colours \[\[0, 0, 255\]' "turns the lights blue"
 sleep 2; shot 3-blue
+tap "Light shows"
+tap Ocean
+pc_says 'mode Show effect .* show ocean' "plays a light show"
+sleep 2; shot 3-shows
 tap Automatic
 tap Chase
 pc_says 'mode Auto effect Chase' "chooses an effect"

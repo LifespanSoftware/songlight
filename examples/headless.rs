@@ -20,8 +20,8 @@ fn main() {
         let (music, audio) = shared.now();
         let phones: Vec<_> = cfg.phones.paired.iter().map(|p| (&p.name, lock(&shared.remote).is_connected(&p.id))).collect();
         let song = music.track.map(|t| format!("{} / {} / {} / playing {} / cover {} / {:?}", t.title, t.artist, t.player, t.playing, t.cover.is_some(), t.palette));
-        let now = format!("phones {phones:?} mode {:?} effect {:?} brightness {:.2} colours {:?} blackout {:?} song {song:?} hearing {} beats {} bpm {:?}",
-            cfg.mode, cfg.effect, cfg.brightness, cfg.lights.iter().map(|l| l.colour).collect::<Vec<_>>(), shared.blackout, audio.working, audio.beats, audio.bpm.map(|b| b.round()));
+        let now = format!("phones {phones:?} mode {:?} effect {:?} show {} brightness {:.2} colours {:?} blackout {:?} song {song:?} hearing {} beats {} bpm {:?}",
+            cfg.mode, cfg.effect, cfg.show, cfg.brightness, cfg.lights.iter().map(|l| l.colour).collect::<Vec<_>>(), shared.blackout, audio.working, audio.beats, audio.bpm.map(|b| b.round()));
         if now != last {
             println!("{now}");
             last = now;

@@ -5,6 +5,7 @@ pub mod model;
 pub mod music;
 pub mod palette;
 pub mod remote;
+pub mod shows;
 pub mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};

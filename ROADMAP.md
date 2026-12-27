@@ -5,7 +5,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 
 ## Next
 
-- **Sign the installer and app**, so Windows stops showing a SmartScreen warning and updates prove who made them. Needs a code-signing certificate, kept outside this repository.
+- **Sign the installer and app**, so Windows stops showing a SmartScreen warning and updates prove who made them. Needs a code-signing certificate, kept outside this repository. The options are Azure Artifact Signing, for a registered company, or SignPath's free signing for open source, which needs the Windows build moved to GitHub's machines.
 - **Try it on more hardware** and list the adapters and lights known to work.
 
 ## Lights and hardware
@@ -30,6 +30,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 ## Shows
 
 - Groups, such as front and back, with different effects.
+- Make and save your own light shows.
 - Saved scenes on number keys.
 - A look for each playlist.
 - Strobe, off by default, with a photosensitivity warning.
@@ -45,6 +46,9 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 
 ## Android app
 
+- **Run the lights from the phone alone, with no PC.** The phone would find the colours and beat, run the effects and send DMX itself. The Windows app would keep the fuller setup and extras.
+  - Over Wi-Fi, to an Art-Net or sACN box.
+  - Over USB, to a DMX adapter on the phone's USB-C socket.
 - Let the PC's own microphone find the beat for music played on the phone.
 - Scan a QR code instead of typing the pairing code.
 - Tell people when a new version of the app is out.

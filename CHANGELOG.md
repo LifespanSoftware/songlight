@@ -5,6 +5,21 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
+## [0.1.2] - 2026-12-28
+
+### Added
+
+- Light shows: 17 ready to play, from Disco, Club and Neon to Ocean, Candlelight and Fireworks. Party shows move to the beat, and all of them run without music too. Pick one on Show, or in the Android app.
+- A step-by-step guide for new people. It opens the first time you start SongLight, asks how your lights are connected and which kind they are, shows the number to set on each light, then tests them. Open it again with Set up step by step on Lights.
+
+### Try it
+
+- On Show, press Light shows, then Disco with nothing playing: the lights change colour at a steady pace. Play a song: they change on its beat.
+- Pick Ocean: slow waves of blue and turquoise, and the Beat strength slider goes away.
+- In the Android app, press Light shows and pick Candlelight: the lights flicker orange, and the PC shows Candlelight chosen.
+- On Lights, press Set up step by step and go through it without changing the lights: your lights, names and colours are still there afterwards.
+- In the guide's last step, press Test on a light: only that light turns white.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added

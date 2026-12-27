@@ -72,6 +72,8 @@ impl Light {
 pub enum Mode {
     Colour,
     Auto,
+    /// A ready-made light show.
+    Show,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -146,10 +148,15 @@ impl Default for Output {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// The setup guide has been finished or skipped. Settings from before there was one count as set up.
+    #[serde(default = "yes")]
+    pub set_up: bool,
     pub lights: Vec<Light>,
     pub output: Output,
     pub mode: Mode,
     pub effect: Effect,
+    /// Which ready-made show to play, by its id.
+    pub show: String,
     /// 0 to 1.
     pub brightness: f32,
     pub beat_strength: f32,
@@ -161,21 +168,19 @@ pub struct Config {
     pub songs: BTreeMap<String, Vec<Rgb>>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
-        let lights = (0..4)
-            .map(|i| Light {
-                name: format!("Light {}", i + 1),
-                address: 1 + i * 7,
-                channels: PRESETS[5].1.to_vec(),
-                colour: [255, 120, 30],
-            })
-            .collect();
         Config {
-            lights,
+            set_up: false,
+            lights: Self::row_of_lights(4, PRESETS[5].1),
             output: Output::default(),
             mode: Mode::Auto,
             effect: Effect::Smart,
+            show: crate::shows::SHOWS[0].id.into(),
             brightness: 1.0,
             beat_strength: 0.6,
             speed: 0.5,
@@ -188,6 +193,19 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Identical lights, one after another. As many as fit.
+    pub fn row_of_lights(count: usize, channels: &[Role]) -> Vec<Light> {
+        let size = channels.len().max(1);
+        (0..count.min(512 / size))
+            .map(|i| Light {
+                name: format!("Light {}", i + 1),
+                address: (1 + i * size) as u16,
+                channels: channels.to_vec(),
+                colour: [255, 120, 30],
+            })
+            .collect()
+    }
+
     pub fn path() -> PathBuf {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -249,5 +267,27 @@ impl Config {
             let copy = l.address == o.address && l.channels == o.channels; // deliberately doubled up
             (j != i && overlaps && !copy).then(|| format!("Shares channels with {}", o.name))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_new_people_see_the_guide() {
+        assert!(!Config::default().set_up);
+        assert!(serde_json::from_str::<Config>("{}").unwrap().set_up);
+        let half_done = serde_json::to_string(&Config::default()).unwrap();
+        assert!(!serde_json::from_str::<Config>(&half_done).unwrap().set_up);
+    }
+
+    #[test]
+    fn a_row_of_lights_never_overlaps_or_overruns() {
+        for (_, ch) in PRESETS {
+            let cfg = Config { lights: Config::row_of_lights(1000, ch), ..Default::default() };
+            assert_eq!(cfg.lights.len(), 512 / ch.len());
+            assert!((0..cfg.lights.len()).all(|i| cfg.address_problem(i).is_none()));
+        }
     }
 }
