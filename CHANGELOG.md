@@ -11,9 +11,24 @@ the next day's if that one is already out.
 
 - Light shows: 17 ready to play, from Disco, Club and Neon to Ocean, Candlelight and Fireworks. Party shows move to the beat, and all of them run without music too. Pick one on Show, or in the Android app.
 - A step-by-step guide for new people. It opens the first time you start SongLight, asks how your lights are connected and which kind they are, shows the number to set on each light, then tests them. Open it again with Set up step by step on Lights.
+- Six more effects in Automatic: Wave, Breathe, Bounce, Fill, Sparkle and Burst. They are in the Android app too.
+- Connection lists the USB adapters plugged into this PC, and finds Art-Net boxes when you press Search the network. Press Use to change to another one at any time.
+
+### Changed
+
+- Smart listens more closely. It tells quiet, steady and lively parts of a song apart, marks the beat coming back after a break with a Burst, changes effect on the beat, and gives each song its own order.
+- SongLight works out for itself whether a USB adapter is an Open DMX or a DMX USB Pro, and notices when one is plugged in or taken out.
+
+### Fixed
+
+- Changing to another adapter or box turns off the lights on the one you leave. They used to stay on their last colour.
 
 ### Try it
 
+- In Automatic, choose Smart and play a song with a quiet part and a big drop: the effect named after Now changes with the music, and shows Burst when the beat comes back.
+- Try Wave, Bounce, Fill, Sparkle and Burst: each looks different. Pick one in the Android app too.
+- Open Connection and plug in your USB adapter: it appears within a few seconds. Press Use: the lights work, and it says Open DMX USB or DMX USB Pro.
+- With two adapters, or an adapter and an Art-Net box, press Use on the other one: its lights come on and the first ones go dark.
 - On Show, press Light shows, then Disco with nothing playing: the lights change colour at a steady pace. Play a song: they change on its beat.
 - Pick Ocean: slow waves of blue and turquoise, and the Beat strength slider goes away.
 - In the Android app, press Light shows and pick Candlelight: the lights flicker orange, and the PC shows Candlelight chosen.

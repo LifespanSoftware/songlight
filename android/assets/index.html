@@ -167,13 +167,14 @@ const send = what => ask({ do: 'send', what })
 const set = c => send({ t: 'set', ...c })
 let app = {}, pc = null, target = null, light = null, sure = 0
 
-const EFFECTS = {
-  Smart: 'Picks an effect to suit how lively the music is',
-  Flow: 'Colours drift slowly across the lights',
-  Pulse: 'All lights swell together on the beat',
-  Chase: 'A bright light steps along on each beat',
-  Split: 'Alternate lights swap colours on the beat'
-}
+// What PCs before version 0.1.2 have. Newer ones send their own list.
+const FIRST_EFFECTS = [
+  ['Smart', 'Picks an effect to suit how lively the music is'],
+  ['Flow', 'Colours drift slowly across the lights'],
+  ['Pulse', 'All lights swell together on the beat'],
+  ['Chase', 'A bright light steps along on each beat'],
+  ['Split', 'Alternate lights swap colours on the beat']
+]
 const SWATCHES = { Red: [255,0,0], Orange: [255,80,0], Amber: [255,150,0], Yellow: [255,220,0], Lime: [140,255,0], Green: [0,255,0], Turquoise: [0,255,150], Cyan: [0,220,255], Sky: [0,120,255], Blue: [0,0,255], Violet: [120,0,255], Magenta: [255,0,220], Pink: [255,40,120], 'Warm white': [255,190,110], White: [255,255,255], 'Cool white': [190,215,255] }
 const css = c => `rgb(${c.join()})`
 
@@ -290,8 +291,9 @@ function drawPc() {
   }))
   for (const id in SLIDERS) if (Date.now() - (held[id] || 0) > 700) paint(id, pc[SLIDERS[id]] * 100)
 
-  rebuild($('effects'), pc.effect, () => Object.keys(EFFECTS).map(e => button(e, e === pc.effect, () => set({ effect: e }))))
-  $('hint').textContent = EFFECTS[pc.effect] + (pc.effect === 'Smart' && pc.now ? '. Now: ' + pc.now : '')
+  const effects = pc.effects || FIRST_EFFECTS
+  rebuild($('effects'), pc.effect + effects.length, () => effects.map(([e]) => button(e, e === pc.effect, () => set({ effect: e }))))
+  $('hint').textContent = (effects.find(e => e[0] === pc.effect) || ['', ''])[1] + (pc.effect === 'Smart' && pc.now ? '. Now: ' + pc.now : '')
   const s = pc.song
   $('title').textContent = s ? s.title : 'Nothing playing'
   $('artist').textContent = s ? s.artist : 'Play a song on the PC, or turn on Music on this phone below.'

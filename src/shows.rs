@@ -138,7 +138,7 @@ pub struct Player {
 }
 
 /// A steady number from 0 to 1 for each pair.
-fn chance(a: u64, b: u64) -> f32 {
+pub(crate) fn chance(a: u64, b: u64) -> f32 {
     let mut h = (a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     h = (h ^ (h >> 29)).wrapping_mul(0x94D0_49BB_1331_11EB);
     ((h ^ (h >> 32)) & 0xFFFF) as f32 / 65535.0

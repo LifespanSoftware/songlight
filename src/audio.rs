@@ -13,6 +13,8 @@ pub struct AudioState {
     /// Counts up by one on every beat.
     pub beats: u64,
     pub bpm: Option<f32>,
+    /// Counts up by one when the beat comes back after a break without it.
+    pub drops: u64,
 }
 
 /// Beats closer than this are ignored, so lights never flash more than three times a second.
@@ -34,6 +36,15 @@ pub struct Detector {
     gaps: VecDeque<f32>,
     avg: f32,
     rate: f32,
+    /// Bass over the last half second, and usually.
+    bass_now: f32,
+    bass_usual: f32,
+    /// Seconds the bass has been missing while other sound carries on.
+    lull: f32,
+    /// Seconds with almost no sound at all.
+    quiet: f32,
+    /// Beats since the music started.
+    run: u32,
     pub state: AudioState,
 }
 
@@ -57,6 +68,11 @@ impl Detector {
             gaps: VecDeque::new(),
             avg: 0.0,
             rate: 0.0,
+            bass_now: 0.0,
+            bass_usual: 0.0,
+            lull: 0.0,
+            quiet: 0.0,
+            run: 0,
             state: AudioState { working: true, ..Default::default() },
         }
     }
@@ -98,6 +114,7 @@ impl Detector {
             self.rises.pop_front();
         }
         self.since += self.dt;
+        self.follow_bass(low, if silent { 0.0 } else { level });
         if !silent && rise > 0.16 + mean * 1.6 && x > 0.35 && self.since >= MIN_GAP {
             if self.since < 2.0 {
                 self.gaps.push_back(self.since);
@@ -109,6 +126,11 @@ impl Detector {
             }
             self.since = 0.0;
             self.state.beats += 1;
+            if self.lull > 1.5 {
+                self.state.drops += 1;
+            }
+            self.lull = 0.0;
+            self.run += 1;
             self.rate += 0.25;
         }
         self.rate *= (-self.dt / 4.0).exp();
@@ -119,6 +141,27 @@ impl Detector {
         // `rate` settles near the number of beats per second.
         s.energy = if silent { 0.0 } else { (self.avg * 0.9 + (self.rate / 2.1).min(1.0) * 0.45).clamp(0.0, 1.0) };
         s.bpm = if self.since > 3.0 { None } else { tempo(&self.gaps) };
+    }
+
+    /// Notices when the bass goes away in the middle of a song.
+    fn follow_bass(&mut self, low: f32, level: f32) {
+        self.bass_now += (low - self.bass_now) * (self.dt / 0.5).min(1.0);
+        self.quiet = if level < 0.03 { self.quiet + self.dt } else { 0.0 };
+        if self.quiet > 0.8 {
+            // A pause or a new song, not a break.
+            (self.lull, self.run, self.bass_usual) = (0.0, 0, 0.0);
+        } else if self.run >= 12 && self.bass_now < self.bass_usual * 0.4 {
+            self.lull += self.dt;
+            if self.lull > 45.0 {
+                // The song has settled into something quieter.
+                (self.lull, self.run, self.bass_usual) = (0.0, 0, self.bass_now);
+            }
+        } else {
+            self.bass_usual += (self.bass_now - self.bass_usual) * (self.dt / 4.0).min(1.0);
+            if self.bass_now > self.bass_usual * 0.7 {
+                self.lull = 0.0;
+            }
+        }
     }
 }
 
@@ -281,6 +324,18 @@ mod tests {
         assert_eq!(listen(&vec![0.0; 480000], 48000).beats, 0);
         let hum: Vec<f32> = (0..480000).map(|i| 0.4 * (i as f32 * 0.0105).sin()).collect();
         assert!(listen(&hum, 48000).beats <= 1);
+    }
+
+    #[test]
+    fn a_drop_is_the_beat_coming_back() {
+        let sr = 48000;
+        let beat = song(125.0, 12.0, 0.6, sr);
+        let pad = |secs: f32, gain: f32| (0..(secs * sr as f32) as usize).map(move |i| gain * (6.283 * 700.0 * i as f32 / sr as f32).sin());
+        let with = |gap: Vec<f32>| listen(&[beat.clone(), gap, beat.clone()].concat(), sr).drops;
+        assert_eq!(with(pad(6.0, 0.15).collect()), 1, "a break with the tune still going");
+        assert_eq!(with(pad(6.0, 0.0).collect()), 0, "a gap between songs");
+        assert_eq!(with(pad(0.7, 0.15).collect()), 0, "one missed beat");
+        assert_eq!(listen(&song(125.0, 30.0, 0.6, sr), sr).drops, 0, "a steady song");
     }
 
     #[test]

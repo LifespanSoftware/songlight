@@ -3,7 +3,7 @@ mod setup;
 use eframe::egui::{self, *};
 use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, Output, OutputKind, Rgb, Role, PRESETS};
 use songlight::update::{self, Ask, Phase, Updates};
-use songlight::{audio::AudioState, dmx, palette, engine::Look, lock, music::MusicState, remote, shows, Live, Shared};
+use songlight::{audio::AudioState, devices, dmx, palette, engine::Look, lock, music::MusicState, remote, shows, Live, Shared};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,7 +34,6 @@ pub struct App {
     save_check: Instant,
     save_problem: Option<String>,
     cover: Option<(u64, TextureHandle)>,
-    ports: Vec<(String, String)>,
     selected: Option<usize>,
     open_channels: Option<usize>,
     pair_when_ready: bool,
@@ -53,7 +52,6 @@ impl App {
             save_check: Instant::now(),
             save_problem: None,
             cover: None,
-            ports: dmx::ports(),
             selected: None,
             open_channels: None,
             pair_when_ready: false,
@@ -80,6 +78,11 @@ impl eframe::App for App {
         let live = lock(&self.shared.live).clone();
         let (music, audio) = self.shared.now();
         self.selected = self.selected.filter(|&i| i < cfg.lights.len());
+
+        if let Some(out) = lock(&self.shared.devices).take_answer() {
+            // Keeps the address of a network box, for changing back.
+            (cfg.output.kind, cfg.output.port) = (out.kind, out.port);
+        }
 
         if let Some(s) = self.setup.take() {
             CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| page(ui, |ui| self.setup = self.setup_page(ui, s, &mut cfg, &live, &music)));
@@ -124,9 +127,6 @@ impl App {
             for (p, name) in [(Page::Show, "Show"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
                 if choice(ui, self.page == p, name).clicked() {
                     self.page = p;
-                    if p == Page::Connection {
-                        self.ports = dmx::ports();
-                    }
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -148,7 +148,9 @@ impl App {
                     }
                 }
                 ui.add_space(12.0);
+                let adapter = lock(&self.shared.devices).ports.iter().any(|p| p.likely);
                 let (text, colour) = match &live.output {
+                    dmx::Status::Preview if adapter => ("USB adapter found. Choose it here".to_string(), TEXT),
                     dmx::Status::Preview => ("Preview only, nothing connected".to_string(), MUTED),
                     dmx::Status::Sending(to) => (format!("Sending to {to}"), TEXT),
                     dmx::Status::Problem(p) => (p.clone(), WARN),
@@ -157,7 +159,6 @@ impl App {
                 let l = Label::new(RichText::new(text).color(colour)).truncate().sense(Sense::click());
                 if ui.add(l).on_hover_text("Open Connection").clicked() {
                     self.page = Page::Connection;
-                    self.ports = dmx::ports();
                 }
             });
         });
@@ -487,6 +488,10 @@ impl App {
 
     fn connection_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState) {
         heading(ui, "Connection", "How this PC reaches your lights.");
+        device_list(ui, &self.shared, &mut cfg.output, true, true);
+        ui.add_space(24.0);
+        ui.label("Or choose it yourself");
+        ui.add_space(4.0);
         let kinds = [
             (OutputKind::Preview, "Preview only", "See the lights on screen with nothing plugged in"),
             (OutputKind::OpenDmx, "Open DMX USB", "Simple FTDI cables and adapters, including Enttec Open DMX"),
@@ -507,7 +512,7 @@ impl App {
         match out.kind {
             OutputKind::Preview => {}
             OutputKind::OpenDmx | OutputKind::DmxPro => {
-                port_picker(ui, &mut self.ports, &mut out.port);
+                port_picker(ui, &self.shared, &mut out.port);
             }
             OutputKind::ArtNet | OutputKind::Sacn => {
                 box_address(ui, out);
@@ -742,28 +747,101 @@ fn follow_picker(ui: &mut Ui, cfg: &mut Config, music: &MusicState, width: f32) 
     });
 }
 
+/// Everything found that could reach the lights, with a button to change to it.
+fn device_list(ui: &mut Ui, shared: &Arc<Shared>, out: &mut Output, usb: bool, net: bool) {
+    let mut d = lock(&shared.devices);
+    let mut choose = None;
+    let mut none = true;
+    let on_usb = matches!(out.kind, OutputKind::OpenDmx | OutputKind::DmxPro);
+    for p in d.ports.iter().filter(|p| usb && p.usb) {
+        none = false;
+        let on = on_usb && out.port == p.id;
+        let about = match out.kind {
+            OutputKind::DmxPro if on => "DMX USB Pro".to_string(),
+            _ if on => "Open DMX USB".to_string(),
+            _ if p.likely => p.name.clone(),
+            _ => format!("{}. It may not be a DMX adapter", p.name),
+        };
+        let name = format!("{} on {}", if p.likely { "USB adapter" } else { "USB device" }, p.id);
+        if device_row(ui, &name, &about, on, d.checking() == Some(&p.id)) {
+            choose = Some(p.id.clone());
+        }
+    }
+    for b in d.boxes.iter().filter(|_| net) {
+        none = false;
+        let on = out.kind == OutputKind::ArtNet && out.host.trim() == b.host && out.universe == b.universe;
+        if device_row(ui, &b.name, &format!("Art-Net box at {}, universe {}", b.host, b.universe), on, false) {
+            *out = Output { kind: OutputKind::ArtNet, host: b.host.clone(), universe: b.universe, port: out.port.clone() };
+        }
+    }
+    if let Some(port) = choose {
+        d.choose(&port);
+    }
+    let muted = |t: &str| RichText::new(t).color(MUTED);
+    if none && usb {
+        ui.label(muted("No USB adapter found. Plug it in and it appears here. It may need its maker's driver."));
+    }
+    if !net {
+        return;
+    }
+    ui.add_space(4.0);
+    let (searching, searched, no_boxes) = (d.searching, d.searched.clone(), d.boxes.is_empty());
+    drop(d);
+    ui.horizontal(|ui| {
+        let text = if searching { "Searching..." } else { "Search the network" };
+        if ui.add_enabled(!searching, Button::new(text)).on_hover_text("Look for Art-Net boxes").clicked() {
+            devices::search(shared);
+        }
+        match searched {
+            Some(Err(e)) => ui.label(RichText::new(e).color(WARN)),
+            Some(Ok(())) if no_boxes => ui.label(muted("No Art-Net box answered. Some don't, and can still be set up by address.")),
+            _ => ui.label(muted("Finds Art-Net boxes. If Windows asks, allow private networks.")),
+        };
+    });
+}
+
+/// True when its button is pressed.
+fn device_row(ui: &mut Ui, name: &str, about: &str, on: bool, checking: bool) -> bool {
+    let mut pressed = false;
+    Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width().min(588.0));
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if on {
+                    ui.label("In use");
+                } else if checking {
+                    ui.label(RichText::new("Checking...").color(MUTED));
+                } else {
+                    let b = ui.button("Use");
+                    b.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("Use {name}")));
+                    pressed = b.clicked();
+                }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.add(Label::new(name).truncate());
+                    ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
+                });
+            });
+        });
+    });
+    pressed
+}
+
 /// Which USB port the adapter is on.
-fn port_picker(ui: &mut Ui, ports: &mut Vec<(String, String)>, port: &mut String) {
+fn port_picker(ui: &mut Ui, shared: &Shared, port: &mut String) {
+    let ports = lock(&shared.devices).ports.clone();
     ui.horizontal(|ui| {
         ui.label("USB port");
-        let shown = ports.iter().find(|p| p.0 == *port).map(|p| p.1.clone());
-        let shown = shown.unwrap_or_else(|| if port.is_empty() { "Choose".into() } else { format!("{} (not plugged in)", port) });
+        let shown = ports.iter().find(|p| p.id == *port).map(|p| p.label());
+        let shown = shown.unwrap_or_else(|| if port.is_empty() { "Choose".into() } else { format!("{port} (not plugged in)") });
         ComboBox::from_id_salt("port").selected_text(shown).width(280.0).show_ui(ui, |ui| {
-            for (id, name) in ports.iter() {
-                ui.selectable_value(port, id.clone(), name);
+            for p in &ports {
+                ui.selectable_value(port, p.id.clone(), p.label());
             }
             if ports.is_empty() {
                 ui.label("No USB adapter found");
             }
         });
-        if ui.button("Look again").clicked() {
-            *ports = dmx::ports();
-        }
     });
-    if ports.is_empty() {
-        ui.add_space(4.0);
-        ui.label(RichText::new("No adapter found. Plug it in, install the maker's driver if it has one, then look again.").color(MUTED));
-    }
 }
 
 /// Where to find a network box.

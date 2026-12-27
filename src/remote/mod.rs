@@ -362,9 +362,11 @@ fn state(shared: &Shared, id: &str) -> Value {
         .iter()
         .map(|s| json!({ "id": s.id, "name": s.name, "group": s.group.label(), "hint": s.hint, "colours": s.colours, "beat": s.follows_beat() }))
         .collect();
+    let effects = Effect::ALL.map(|e| (e, e.hint()));
     json!({
         "t": "state", "name": pc_name(), "version": env!("CARGO_PKG_VERSION"),
         "mode": cfg.mode, "effect": cfg.effect, "show": cfg.show, "shows": all, "now": live.effect,
+        "effects": effects,
         "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.speed,
         "blackout": shared.blackout.load(Ordering::Relaxed),
         "ok": ok, "output": output, "lights": lights, "song": song,

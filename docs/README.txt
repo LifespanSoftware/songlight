@@ -15,7 +15,9 @@ On Show, press Light shows and pick one. They run with or without music.
 CONNECT YOUR LIGHTS
 SongLight guides you the first time it opens. To see the guide again, press
 Set up step by step on Lights. To do it yourself:
-1. Connection page: choose your adapter type, then its USB port or address.
+1. Connection page: press Use beside your adapter. For an Art-Net box, press
+   Search the network first. If yours isn't listed, choose its type and its USB
+   port or address below the list.
    Simple FTDI USB cables: Open DMX USB.   Enttec Pro: DMX USB Pro.
    uDMX adapters are not supported.
 2. Lights page: give each light the same start address and channel layout as

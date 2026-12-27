@@ -84,10 +84,28 @@ pub enum Effect {
     Pulse,
     Chase,
     Split,
+    Bounce,
+    Fill,
+    Sparkle,
+    Burst,
+    Wave,
+    Breathe,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 5] = [Effect::Smart, Effect::Flow, Effect::Pulse, Effect::Chase, Effect::Split];
+    pub const ALL: [Effect; 11] = [
+        Effect::Smart,
+        Effect::Flow,
+        Effect::Wave,
+        Effect::Breathe,
+        Effect::Pulse,
+        Effect::Chase,
+        Effect::Split,
+        Effect::Bounce,
+        Effect::Fill,
+        Effect::Sparkle,
+        Effect::Burst,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Effect::Smart => "Smart",
@@ -95,15 +113,27 @@ impl Effect {
             Effect::Pulse => "Pulse",
             Effect::Chase => "Chase",
             Effect::Split => "Split",
+            Effect::Bounce => "Bounce",
+            Effect::Fill => "Fill",
+            Effect::Sparkle => "Sparkle",
+            Effect::Burst => "Burst",
+            Effect::Wave => "Wave",
+            Effect::Breathe => "Breathe",
         }
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Effect::Smart => "Picks an effect to suit how lively the music is",
+            Effect::Smart => "Follows the music: gentle for quiet parts, livelier for busy ones, and a Burst when the beat drops",
             Effect::Flow => "Colours drift slowly across the lights",
             Effect::Pulse => "All lights swell together on the beat",
             Effect::Chase => "A bright light steps along on each beat",
             Effect::Split => "Alternate lights swap colours on the beat",
+            Effect::Bounce => "A bright light sweeps back and forth on the beat",
+            Effect::Fill => "Lights come on one by one with the beat, then start again",
+            Effect::Sparkle => "Different lights glint on each beat",
+            Effect::Burst => "All lights hit together in a new colour on each beat, then fade",
+            Effect::Wave => "Brightness rolls slowly along the lights",
+            Effect::Breathe => "All lights fade slowly in and out, one colour at a time",
         }
     }
 }

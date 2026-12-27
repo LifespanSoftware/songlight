@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod devices;
 pub mod dmx;
 pub mod engine;
 pub mod model;
@@ -22,6 +23,7 @@ pub struct Shared {
     pub stop: AtomicBool,
     pub update: Mutex<update::State>,
     pub remote: Mutex<remote::Remote>,
+    pub devices: Mutex<devices::Found>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -49,6 +51,7 @@ impl Shared {
             stop: AtomicBool::new(false),
             update: Default::default(),
             remote: Default::default(),
+            devices: Default::default(),
             test: Mutex::new(None),
         })
     }

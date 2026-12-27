@@ -30,8 +30,8 @@ enum Link {
 impl Sender {
     pub fn send(&mut self, out: &Output, data: &[u8; 512]) -> Status {
         if self.current.as_ref() != Some(out) {
+            self.let_go();
             self.current = Some(out.clone());
-            self.link = None;
             self.retry_at = None;
         }
         if out.kind == OutputKind::Preview {
@@ -54,6 +54,22 @@ impl Sender {
                 self.fail(e)
             }
         }
+    }
+
+    /// Turns the lights off on the device being left. They would hold their last colour.
+    fn let_go(&mut self) {
+        if let Some(old) = self.current.take() {
+            for _ in 0..2 {
+                if self.link.is_none() {
+                    break;
+                }
+                self.sequence = self.sequence.wrapping_add(1);
+                if self.write(&old, &[0; 512]).is_err() {
+                    break;
+                }
+            }
+        }
+        self.link = None;
     }
 
     fn fail(&mut self, e: String) -> Status {
@@ -202,23 +218,6 @@ fn make_cid() -> [u8; 16] {
     id
 }
 
-/// Serial ports with a readable name, USB ones first.
-pub fn ports() -> Vec<(String, String)> {
-    let mut found: Vec<(bool, String, String)> = serialport::available_ports()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| match p.port_type {
-            serialport::SerialPortType::UsbPort(u) => {
-                let what = u.product.or(u.manufacturer).unwrap_or_else(|| "USB serial".into());
-                (false, p.port_name.clone(), format!("{}  {}", p.port_name, what))
-            }
-            _ => (true, p.port_name.clone(), p.port_name),
-        })
-        .collect();
-    found.sort();
-    found.into_iter().map(|(_, a, b)| (a, b)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +257,24 @@ mod tests {
         let mut buf = [0; 1000];
         let n = rx.recv(&mut buf).unwrap();
         assert_eq!((n, buf[14], buf[18]), (530, 3, 11));
+    }
+
+    #[test]
+    fn changing_device_turns_the_old_one_off() {
+        let [a, b] = ["127.0.0.2", "127.0.0.3"].map(|ip| {
+            let rx = UdpSocket::bind((ip, 6454)).unwrap();
+            rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            (rx, Output { kind: OutputKind::ArtNet, host: ip.into(), ..Default::default() })
+        });
+        let level = |rx: &UdpSocket| {
+            let mut buf = [0; 1000];
+            rx.recv(&mut buf).map(|_| buf[18]).unwrap()
+        };
+        let mut s = Sender::default();
+        s.send(&a.1, &data());
+        assert_eq!(level(&a.0), 11);
+        s.send(&b.1, &data());
+        assert_eq!((level(&a.0), level(&b.0)), (0, 11));
     }
 
     #[test]

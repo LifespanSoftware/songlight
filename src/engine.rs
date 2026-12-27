@@ -2,13 +2,47 @@
 use crate::audio::AudioState;
 use crate::model::{Config, Effect, Light, Mode, Rgb, Role};
 use crate::music::Track;
-use crate::shows;
+use crate::shows::{self, chance};
+use std::f32::consts::TAU;
 
 /// Colour (0 to 1 per part) and brightness of one light.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     pub rgb: [f32; 3],
     pub level: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mood {
+    Calm,
+    Steady,
+    Lively,
+}
+
+/// Beats before Smart moves on: eight bars.
+const LONG: u64 = 32;
+
+/// Where the Smart effect has got to.
+struct Smart {
+    now: Effect,
+    mood: Mood,
+    /// Seconds and beats since the last change.
+    age: f32,
+    beats: u64,
+    song: String,
+    seed: u64,
+    turn: u64,
+    /// The song's energy over the last half minute or so.
+    usual: f32,
+    drops: u64,
+    /// Marking a drop.
+    burst: bool,
+}
+
+impl Default for Smart {
+    fn default() -> Self {
+        Smart { now: Effect::Flow, mood: Mood::Calm, age: 0.0, beats: 0, song: String::new(), seed: 0, turn: 0, usual: 0.0, drops: 0, burst: false }
+    }
 }
 
 pub struct Engine {
@@ -19,8 +53,7 @@ pub struct Engine {
     beat: u64,
     since_beat: f32,
     pulse: f32,
-    smart: Effect,
-    smart_age: f32,
+    smart: Smart,
     active: Option<Effect>,
     show: shows::Player,
 }
@@ -34,8 +67,7 @@ impl Default for Engine {
             beat: 0,
             since_beat: 99.0,
             pulse: 0.0,
-            smart: Effect::Flow,
-            smart_age: 0.0,
+            smart: Default::default(),
             active: None,
             show: Default::default(),
         }
@@ -89,7 +121,7 @@ impl Engine {
         }
 
         let (mut target, colour_time, level_time) = match (cfg.mode, track) {
-            (Mode::Auto, Some(t)) => self.auto(dt, cfg, t, audio),
+            (Mode::Auto, Some(t)) => self.auto(dt, cfg, t, audio, new_beat),
             (Mode::Show, _) => {
                 self.active = None;
                 let show = shows::find(&cfg.show).unwrap_or(&shows::SHOWS[0]);
@@ -126,7 +158,7 @@ impl Engine {
         self.looks.clone()
     }
 
-    fn auto(&mut self, dt: f32, cfg: &Config, track: &Track, audio: &AudioState) -> (Vec<Look>, f32, f32) {
+    fn auto(&mut self, dt: f32, cfg: &Config, track: &Track, audio: &AudioState, new_beat: bool) -> (Vec<Look>, f32, f32) {
         let n = cfg.lights.len().max(1);
         let chosen = cfg.songs.get(&track.key()).filter(|c| !c.is_empty()).unwrap_or(&track.palette);
         let colours: Vec<[f32; 3]> = chosen.iter().copied().map(unit).collect();
@@ -136,7 +168,7 @@ impl Engine {
         let playing = track.playing && audio.working;
         let has_beat = playing && self.since_beat < 2.5;
 
-        let effect = if cfg.effect != Effect::Smart { cfg.effect } else { self.smart(dt, audio, has_beat) };
+        let effect = if cfg.effect != Effect::Smart { cfg.effect } else { self.smart(dt, &track.key(), n, audio, has_beat, new_beat) };
         self.active = Some(effect);
         self.phase += dt * (0.015 + 0.12 * cfg.speed * cfg.speed) * if track.playing { 0.6 + audio.energy } else { 0.3 };
 
@@ -167,6 +199,35 @@ impl Engine {
                             Look { rgb: at(step / n as u64 + 1), level: 1.0 - 0.8 * depth }
                         }
                     }
+                    Effect::Bounce | Effect::Fill | Effect::Sparkle if !has_beat => Look { rgb: sample(&colours, place), level: 0.75 },
+                    Effect::Bounce => {
+                        let turn = (2 * n).saturating_sub(2).max(1) as u64;
+                        let p = step % turn;
+                        let lit = p.min(turn - p) as usize == i;
+                        Look { rgb: at(step / turn), level: if lit { 1.0 } else { 1.0 - 0.85 * depth } }
+                    }
+                    Effect::Fill => {
+                        let lit = i as u64 <= step % n as u64;
+                        Look { rgb: at(step / n as u64), level: if lit { 1.0 } else { 1.0 - 0.9 * depth } }
+                    }
+                    Effect::Sparkle => {
+                        // About one light in three, and always at least one.
+                        let one = (chance(step, 500) * 0.999 * n as f32) as usize;
+                        let lit = i == one || chance(step, i as u64) > 0.75;
+                        let own = at(i as u64 + step / 16);
+                        if lit { Look { rgb: mix(own, [1.0; 3], 0.35), level: floor + (1.0 - floor) * hit } } else { Look { rgb: own, level: floor } }
+                    }
+                    Effect::Burst => Look { rgb: at(step), level: if has_beat { 1.0 - depth.max(0.3) * 0.95 * (1.0 - hit) } else { 0.75 } },
+                    Effect::Wave => {
+                        let roll = 0.5 + 0.5 * ((self.phase * 4.0 - place) * TAU).sin();
+                        Look { rgb: sample(&colours, self.phase + place * 0.6), level: 1.0 - 0.75 * depth * roll }
+                    }
+                    Effect::Breathe => {
+                        // Change colour while dimmest.
+                        let breath = self.phase * 2.5;
+                        let out = 0.5 + 0.5 * (breath * TAU).cos();
+                        Look { rgb: at(breath as u64), level: 1.0 - 0.85 * depth.max(0.3) * out }
+                    }
                     Effect::Split => Look { rgb: at(step / (hold / 2) + i as u64 % 2), level: 0.25 + 0.75 * swell },
                 }
             })
@@ -176,30 +237,73 @@ impl Engine {
             Effect::Pulse => (looks, 0.1, 0.06),
             Effect::Chase => (looks, 0.09, 0.18),
             Effect::Split => (looks, 0.12, 0.08),
+            Effect::Bounce => (looks, 0.09, 0.2),
+            Effect::Fill => (looks, 0.09, 0.12),
+            Effect::Sparkle => (looks, 0.1, 0.1),
+            Effect::Burst => (looks, 0.04, 0.06),
+            Effect::Wave | Effect::Breathe => (looks, 0.3, 0.2),
         }
     }
 
-    /// Calm music gets Flow; livelier music moves between the beat effects.
-    fn smart(&mut self, dt: f32, audio: &AudioState, has_beat: bool) -> Effect {
-        self.smart_age += dt;
-        let calm = !has_beat || audio.energy < 0.35;
-        let is_calm = self.smart == Effect::Flow;
-        let due = if calm != is_calm { self.smart_age > 3.0 } else { !calm && self.smart_age > 16.0 };
-        if due {
-            self.smart_age = 0.0;
-            self.smart = if calm {
-                Effect::Flow
-            } else {
-                let options = if audio.energy > 0.7 {
-                    [Effect::Chase, Effect::Pulse, Effect::Split]
-                } else {
-                    [Effect::Pulse, Effect::Split, Effect::Pulse]
-                };
-                let next = options[(self.beat / 8 % 3) as usize];
-                if next == self.smart { options[((self.beat / 8 + 1) % 3) as usize] } else { next }
-            };
+    /// Picks an effect for this part of the song.
+    fn smart(&mut self, dt: f32, song: &str, n: usize, audio: &AudioState, has_beat: bool, new_beat: bool) -> Effect {
+        let s = &mut self.smart;
+        s.age += dt;
+        s.beats += new_beat as u64;
+        if s.song != song {
+            // Every song has its own running order.
+            s.seed = song.bytes().fold(7, |h: u64, b| h.wrapping_mul(31).wrapping_add(b as u64));
+            s.song = song.into();
+            s.usual = audio.energy;
+            s.age = s.age.max(3.0);
+            s.beats = s.beats.max(LONG);
         }
-        self.smart
+        // Choruses are livelier than the song usually is, whatever its volume.
+        s.usual += (audio.energy - s.usual) * (dt / 25.0).min(1.0);
+        let edge = if s.mood == Mood::Lively { 0.05 } else { 0.0 };
+        let mood = if !has_beat || audio.energy < 0.35 {
+            Mood::Calm
+        } else if audio.energy > (s.usual - 0.02 - edge).max(0.55 - edge) {
+            Mood::Lively
+        } else {
+            Mood::Steady
+        };
+
+        let dropped = audio.drops != std::mem::replace(&mut s.drops, audio.drops);
+        if dropped && has_beat {
+            (s.mood, s.now, s.age, s.beats, s.burst) = (Mood::Lively, Effect::Burst, 0.0, 0, true);
+            return s.now;
+        }
+        let due = if s.burst {
+            s.beats >= 8 || !has_beat
+        } else if mood != s.mood {
+            s.age > 3.0
+        } else if mood == Mood::Calm {
+            s.age > 30.0
+        } else {
+            // Music changes every so many bars, so change with it.
+            s.beats >= LONG
+        };
+        // Change on a beat, where it looks meant.
+        if due && (new_beat || !has_beat) {
+            let options: &[Effect] = match mood {
+                Mood::Calm => &[Effect::Flow, Effect::Wave, Effect::Breathe],
+                Mood::Steady => &[Effect::Pulse, Effect::Split, Effect::Bounce, Effect::Sparkle, Effect::Wave],
+                Mood::Lively => &[Effect::Chase, Effect::Pulse, Effect::Split, Effect::Bounce, Effect::Fill, Effect::Sparkle],
+            };
+            let fits = |e: Effect| match e {
+                Effect::Wave | Effect::Split | Effect::Chase | Effect::Sparkle => n > 1,
+                Effect::Bounce | Effect::Fill => n > 2,
+                _ => true,
+            };
+            let options: Vec<Effect> = options.iter().copied().filter(|&e| fits(e) && e != s.now).collect();
+            s.turn += 1;
+            if !options.is_empty() {
+                s.now = options[(chance(s.seed, s.turn) * 0.999 * options.len() as f32) as usize];
+            }
+            (s.mood, s.age, s.beats, s.burst) = (mood, 0.0, 0, false);
+        }
+        s.now
     }
 }
 
@@ -311,10 +415,79 @@ mod tests {
         let t = track();
         let (mut e, mut a) = (Engine::default(), AudioState { working: true, energy: 0.2, ..Default::default() });
         run(&mut e, &cfg, Some(&t), &mut a, 10.0, 90.0);
-        assert_eq!(e.current_effect(), Some(Effect::Flow));
+        assert!(CALM.contains(&e.current_effect().unwrap()));
         a.energy = 0.9;
         run(&mut e, &cfg, Some(&t), &mut a, 10.0, 128.0);
-        assert_ne!(e.current_effect(), Some(Effect::Flow));
+        assert!(!CALM.contains(&e.current_effect().unwrap()));
+    }
+
+    const CALM: [Effect; 3] = [Effect::Flow, Effect::Wave, Effect::Breathe];
+
+    #[test]
+    fn smart_marks_a_drop_then_moves_on() {
+        let (cfg, t) = (Config::default(), track());
+        let (mut e, mut a) = (Engine::default(), AudioState { working: true, energy: 0.8, ..Default::default() });
+        run(&mut e, &cfg, Some(&t), &mut a, 10.0, 120.0);
+        assert_ne!(e.current_effect(), Some(Effect::Burst));
+        a.drops += 1;
+        run(&mut e, &cfg, Some(&t), &mut a, 2.0, 120.0);
+        assert_eq!(e.current_effect(), Some(Effect::Burst));
+        run(&mut e, &cfg, Some(&t), &mut a, 4.0, 120.0);
+        assert_ne!(e.current_effect(), Some(Effect::Burst));
+    }
+
+    #[test]
+    fn smart_uses_many_effects_and_only_ones_that_suit_the_lights() {
+        for (lights, least) in [(1, 1), (6, 5)] {
+            let cfg = Config { lights: Config::row_of_lights(lights, &[Role::Red, Role::Green, Role::Blue]), ..Default::default() };
+            let (mut e, mut a, t) = (Engine::default(), AudioState { working: true, energy: 0.8, ..Default::default() }, track());
+            let mut seen = vec![];
+            for _ in 0..150 {
+                run(&mut e, &cfg, Some(&t), &mut a, 2.0, 120.0);
+                let now = e.current_effect().unwrap();
+                if !seen.contains(&now) {
+                    seen.push(now);
+                }
+            }
+            assert!(seen.len() >= least, "{seen:?}");
+            assert!(lights > 1 || !seen.iter().any(|e| [Effect::Chase, Effect::Bounce, Effect::Fill, Effect::Split].contains(e)), "{seen:?}");
+        }
+    }
+
+    #[test]
+    fn every_effect_moves_and_none_flashes_more_than_three_times_a_second() {
+        for effect in Effect::ALL {
+            for (speed, beat_strength, bpm) in [(0.5, 0.6, 120.0), (1.0, 1.0, 180.0), (1.0, 1.0, 128.0)] {
+                let cfg = Config { effect, speed, beat_strength, ..Default::default() };
+                let (mut e, mut a, t) = (Engine::default(), AudioState { working: true, energy: 0.9, ..Default::default() }, track());
+                let frames = run(&mut e, &cfg, Some(&t), &mut a, 30.0, bpm);
+                for i in 0..cfg.lights.len() {
+                    // A flash is a rise in brightness of a fifth or more, after a fall as big.
+                    let (mut flashes, mut low, mut high, mut up) = (vec![], 1.0f32, 0.0f32, true);
+                    for (f, l) in frames.iter().enumerate() {
+                        let v = l[i].level;
+                        assert!((0.0..=1.0).contains(&v), "{effect:?}");
+                        if up {
+                            high = high.max(v);
+                            if v < high - 0.2 {
+                                (up, low) = (false, v);
+                            }
+                        } else {
+                            low = low.min(v);
+                            if v > low + 0.2 {
+                                (up, high) = (true, v);
+                                flashes.push(f);
+                            }
+                        }
+                    }
+                    let worst = flashes.windows(4).map(|w| w[3] - w[0]).min().unwrap_or(999);
+                    assert!(worst >= 39, "{effect:?} at {bpm}: four flashes in {worst} frames");
+                }
+                let last = &frames[400..];
+                let moved = last.iter().any(|l| (l[0].level - last[0][0].level).abs() > 0.1 || (0..3).any(|c| (l[0].rgb[c] - last[0][0].rgb[c]).abs() > 0.2));
+                assert!(moved, "{effect:?}");
+            }
+        }
     }
 
     #[test]

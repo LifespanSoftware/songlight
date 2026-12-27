@@ -4,13 +4,13 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 
 ![SongLight in automatic mode](docs/screenshot.png)
 
-- **Automatic mode** takes colours from each song's cover and moves the lights to the beat. No sign-in or key is needed.
+- **Automatic mode** takes colours from each song's cover and moves the lights to the beat. Smart picks from ten effects to suit each part of the song. No sign-in or key is needed.
 - **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
 - **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music.
 - **Colour mode** sets all the lights, or one at a time.
 - **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
 - **Any mix of lights**, from 3 channels up, on one 512-channel DMX universe.
-- **Works with** Open DMX USB, Enttec DMX USB Pro, Art-Net and sACN.
+- **Works with** Open DMX USB, Enttec DMX USB Pro, Art-Net and sACN. It finds USB adapters and Art-Net boxes, and changes between them with one press.
 
 ## Install
 

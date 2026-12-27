@@ -90,7 +90,6 @@ impl App {
         let net = matches!(out.kind, OutputKind::ArtNet | OutputKind::Sacn);
         if card(ui, usb, "USB adapter", "A cable or small box plugged into this PC, with a round DMX plug for the lights") && !usb {
             out.kind = OutputKind::OpenDmx;
-            self.ports = dmx::ports();
         }
         if card(ui, net, "Network box", "A box on your router or Wi-Fi that sends DMX to the lights") && !net {
             out.kind = OutputKind::ArtNet;
@@ -100,16 +99,21 @@ impl App {
         }
         ui.add_space(14.0);
         if usb {
-            // With one adapter there is nothing to ask. Ports built into the PC have no other name.
-            let mut adapters = self.ports.iter().filter(|(id, name)| id != name);
-            if let (true, Some((id, name)), None) = (out.port.is_empty(), adapters.next(), adapters.next()) {
-                out.port = id.clone();
-                if name.to_uppercase().contains("DMX USB PRO") {
-                    out.kind = OutputKind::DmxPro;
+            // With one adapter there is nothing to ask.
+            {
+                let mut d = lock(&self.shared.devices);
+                let only = match d.ports.iter().filter(|p| p.likely).collect::<Vec<_>>()[..] {
+                    [p] if out.port.is_empty() && d.checking().is_none() => Some(p.id.clone()),
+                    _ => None,
+                };
+                if let Some(id) = only {
+                    d.choose(&id);
                 }
             }
-            port_picker(ui, &mut self.ports, &mut out.port);
+            device_list(ui, &self.shared, out, true, false);
         } else if net {
+            device_list(ui, &self.shared, out, false, true);
+            ui.add_space(12.0);
             box_address(ui, out);
         }
         ui.add_space(18.0);

@@ -16,12 +16,12 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Moving heads: pan and tilt that follow the music, with limits.
 - LED bars and pixel lights, with each section as its own light.
 - Philips Hue, Nanoleaf and WLED alongside DMX.
-- Find Art-Net boxes on the network automatically.
+- Find sACN boxes on the network automatically, as Art-Net ones are now.
 
 ## Music
 
 - Listen only to Spotify, so notification sounds don't affect the beat.
-- Spot the build-ups and drops, and save the biggest looks for them.
+- Spot build-ups before a drop, and let the lights build with them.
 - Tap tempo, for when the beat is hard to hear.
 - Use a microphone or line input, for DJ mixers and live bands.
 - A timing slider, for Bluetooth speakers that play late.
