@@ -39,6 +39,7 @@ jobs:
           timeout 60 adb wait-for-device || { cat emulator.log; exit 1; }
           timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           sleep 15
+          command -v ffmpeg > /dev/null || { sudo apt-get update -q; sudo apt-get install -yq ffmpeg; } > /dev/null
           android/emulator-test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

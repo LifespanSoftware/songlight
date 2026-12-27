@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9]* | grep -v rc | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[5-9] | sort -V | tail -1)
+platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[6-9]* | sort -V | tail -1)
 app=com.lifespansoftware.songlight
 mkdir -p out/shots out/player
 
@@ -25,17 +25,22 @@ trap 'kill $pc; adb logcat -d -s AndroidRuntime:E chromium:* > out/shots/logcat.
 sleep 3
 code=$(sed -n 's/^CODE //p' out/pc.log)
 
-shot() { adb exec-out screencap -p > "out/shots/$1.png"; }
-fail() { echo "FAIL  $1"; shot fail; tail -5 out/pc.log; adb logcat -d -s AndroidRuntime:E | tail -30; exit 1; }
+# Also printed small in the log, for reading where artifacts can't be downloaded.
+shot() {
+  adb exec-out screencap -p > "out/shots/$1.png"
+  ffmpeg -v error -y -i "out/shots/$1.png" -vf scale=300:-1 -q:v 7 "out/shots/$1.jpg" && echo "SHOT $1 $(base64 -w0 "out/shots/$1.jpg")"
+}
+fail() { echo "FAIL  $1"; shot fail; tail -5 out/pc.log; adb logcat -d -s AndroidRuntime:E chromium:E | tail -30
+  adb exec-out cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1; }
 # Presses whatever has this text on screen.
 tap() {
   for _ in $(seq 15); do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
     at=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
-import re, sys
+import html, re, sys
 want = sys.argv[1]
 for n in re.findall(r"<node[^>]*>", sys.stdin.read()):
-    t = re.search(r" text=\"([^\"]*)\"", n).group(1); d = re.search(r"content-desc=\"([^\"]*)\"", n).group(1)
+    t, d = (html.unescape(re.search(k + r"=\"([^\"]*)\"", n).group(1)) for k in (" text", " content-desc"))
     if want in (t, d):
         a, b, c, e = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n).groups())
         if c > a and e > b: print((a + c) // 2, (b + e) // 2); break' "$1")
@@ -48,7 +53,7 @@ pc_says() { for _ in $(seq 20); do tail -1 out/pc.log | grep -qE "$1" && { echo 
 
 adb shell am start -W -n $app/.MainActivity > /dev/null
 sleep 6; shot 1-find
-tap "Enter the PC&apos;s address" 2>/dev/null || tap "Enter the PC's address"
+tap "Enter the PC's address"
 adb shell input text 10.0.2.2
 tap Next
 adb shell input text "$code"

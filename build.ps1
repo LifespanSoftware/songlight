@@ -23,7 +23,14 @@ $dist = Join-Path $PSScriptRoot 'dist'
 Run makensis /V2 "/DVERSION=$version" "/DDIST=$dist" installer.nsi
 Compress-Archive dist\SongLight.exe, dist\README.txt, dist\LICENSE.txt, dist\THIRD_PARTY_LICENSES.txt dist\SongLight-Portable.zip
 
-$sums = foreach ($f in 'SongLight-Setup.exe', 'SongLight-Portable.zip') {
+# The release workflow builds the Android app elsewhere and puts it here to be signed.
+$files = @('SongLight-Setup.exe', 'SongLight-Portable.zip')
+if (Test-Path android\out\SongLight-unsigned.apk) {
+    . .\android\sign.ps1
+    $files += 'SongLight-Android.apk'
+}
+
+$sums = foreach ($f in $files) {
     '{0}  {1}' -f (Get-FileHash "dist\$f" -Algorithm SHA256).Hash.ToLower(), $f
 }
 [IO.File]::WriteAllLines("$dist\SHA256SUMS.txt", [string[]]$sums)

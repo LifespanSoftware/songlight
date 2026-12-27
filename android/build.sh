@@ -6,9 +6,9 @@ cd "$(dirname "$0")"
 version=$(sed -n '/^name = "songlight"/,/^version/s/^version = "\(.*\)"/\1/p' ../Cargo.toml)
 IFS=. read -r a b c <<< "$version"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9]* | grep -v rc | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[5-9] | sort -V | tail -1)
-api=${platform##*-}
-echo "SongLight $version, Android API $api, build tools ${tools##*/}"
+platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[6-9]* | sort -V | tail -1)
+api=36
+echo "SongLight $version, ${platform##*/}, for Android API $api, build tools ${tools##*/}"
 rm -rf out && mkdir -p out/classes out/gen out/dex
 "$tools/aapt2" compile --dir res -o out/res.zip
 "$tools/aapt2" link -o out/app.apk -I "$platform/android.jar" --manifest AndroidManifest.xml -A assets --java out/gen \
