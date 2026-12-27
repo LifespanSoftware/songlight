@@ -28,8 +28,13 @@ jobs:
           (Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
           Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
           Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -CloudBlockLevel High -CloudExtendedTimeout 50
+          function Wait-Defender { foreach ($n in 1..30) { $st = Get-MpComputerStatus -ErrorAction SilentlyContinue; if ($st.AMServiceEnabled) { return $st }; Start-Sleep 5 } }
+          Wait-Defender | Out-Null
           Update-MpSignature
-          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          Start-Sleep 15
+          Wait-Defender | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          Get-MpPreference | Select-Object ExclusionPath, MAPSReporting, CloudBlockLevel | Format-List
           $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
           if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
           & $mp -ValidateMapsConnection
@@ -57,13 +62,32 @@ jobs:
             & C:\t\nsis-3.13\makensis.exe /V2 /DVERSION=0.1.1 /DDIST=C:\t\dist v.nsi
             Move-Item C:\t\dist\SongLight-Setup.exe "C:\t\out\$v.exe"
           }
+          # The industry's harmless test file, which every scanner must catch.
+          $test = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS' + '-TEST-FILE!$H+H*'
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          [IO.File]::WriteAllText('C:\t\out\control.exe', $test)
+          Wait-Defender | Out-Null
           foreach ($f in Get-ChildItem C:\t\out\*.exe) {
             # As if a browser had downloaded it.
             Set-Content -Path $f.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
             Write-Host "=== $($f.Name)"
             & $mp -Scan -ScanType 3 -File $f.FullName -DisableRemediation | Out-String | Write-Host
           }
-          Start-Sleep 20
+          # Now as people meet it: a fresh download, with protection on.
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep 5
+          Write-Host "Protection on: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
+          New-Item -ItemType Directory C:\t\live | Out-Null
+          foreach ($f in Get-ChildItem C:\t\out\*.exe) {
+            $to = "C:\t\live\$($f.Name)"
+            Copy-Item $f.FullName $to
+            Set-Content -Path $to -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
+            try { $h = [IO.File]::OpenRead($to); $h.ReadByte() | Out-Null; $h.Close() } catch { Write-Host "$($f.Name): $_" }
+          }
+          Start-Process C:\t\live\released.exe '/S'
+          Start-Sleep 25
+          Write-Host "Still there: $((Get-ChildItem C:\t\live).Name -join ', ')"
+          Write-Host "Installed: $(Test-Path "$env:LOCALAPPDATA\Programs\SongLight\SongLight.exe")"
           Write-Host '=== everything Defender has recorded'
           Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) $($_.Resources -join ' ')" }
           Get-ChildItem C:\t\out | Select-Object Name, Length | Format-Table
