@@ -151,6 +151,9 @@ public final class MainActivity extends Activity implements Hub.Screen {
                 hub.tell();
                 if (hub.sharing()) share(true);
                 break;
+            case "player":
+                MusicService.press(this, m.getString("button"));
+                break;
             case "songAccess":
                 open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 break;

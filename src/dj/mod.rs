@@ -125,7 +125,66 @@ pub struct Dj {
     lights: Lights,
 }
 
+/// What the DJ is doing, in words.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct View {
+    /// Some music has been chosen.
+    pub chosen: bool,
+    pub on: bool,
+    pub paused: bool,
+    pub playing: bool,
+    pub can_start: bool,
+    pub about: String,
+    pub warn: bool,
+    /// Title and artist of the next song.
+    pub next: Option<(String, String)>,
+    pub doing: String,
+}
+
 impl Dj {
+    pub fn view(&self, cfg: &Settings, spotify: bool) -> View {
+        let ((heard, all), ready) = (self.progress(), self.ready());
+        let (about, warn) = if cfg.source().is_empty() {
+            ("Choose your music on the PC first, on SongLight's DJ page".into(), false)
+        } else if !self.problem.is_empty() {
+            (self.problem.clone(), true)
+        } else if spotify {
+            (if self.on { "Spotify is playing at the same time. Pause it there" } else { "Pause Spotify first" }.into(), true)
+        } else if !self.away.is_empty() {
+            (format!("{}. Trying again", self.away), true)
+        } else if self.finding {
+            ("Getting the list of songs".into(), false)
+        } else if all == 0 {
+            (if cfg.from == From::Folder { "No music files were found in that folder" } else { "There are no songs in that" }.into(), true)
+        } else if heard < all {
+            let start = if ready >= 2 && !self.on { ". You can start now, and more songs join as they're ready" } else { "" };
+            (format!("Listening to your songs: {heard} of {all} done{start}"), false)
+        } else if ready < 2 {
+            ("At least two songs are needed".into(), true)
+        } else {
+            (format!("{ready} songs ready"), false)
+        };
+        let doing = match (self.on, self.now, self.blending) {
+            (false, None, _) => String::new(),
+            (true, None, _) => "Getting the first song ready".into(),
+            (false, ..) => "Fading out".into(),
+            _ if self.paused => "Paused".into(),
+            (_, _, Some(p)) => format!("Blending, {:.0}%", p * 100.0),
+            _ => self.until_blend().map_or(String::new(), |s| format!("Next blend in {}:{:02}", s / 60, s % 60)),
+        };
+        View {
+            chosen: !cfg.source().is_empty(),
+            on: self.on,
+            paused: self.paused,
+            playing: self.now.is_some(),
+            can_start: !self.on && ready >= 2 && !spotify,
+            about,
+            warn,
+            next: self.next.filter(|n| Some(*n) != self.now).and_then(|i| self.songs.get(i)).map(|s| (s.title.clone(), s.artist.clone())),
+            doing,
+        }
+    }
+
     /// How many songs have been listened to, and how many there are.
     pub fn progress(&self) -> (usize, usize) {
         (self.songs.iter().filter(|s| !matches!(s.state, Listened::NotYet)).count(), self.songs.len())

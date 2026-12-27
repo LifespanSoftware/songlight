@@ -35,6 +35,7 @@ CONTROL IT FROM AN ANDROID PHONE
 1. Open Phone, turn it on, and allow private networks if Windows asks.
 2. Install SongLight-Android.apk on the phone from the releases page below.
 3. On the same Wi-Fi, choose this PC in the app and type the code shown.
+4. The app also starts and stops the DJ, and skips songs on the PC.
 
 GOOD TO KNOW
 - Press Customise on Home to choose what it shows.
@@ -45,6 +46,8 @@ GOOD TO KNOW
   Connection.
 - The sound must play through this PC. If Spotify is playing on a phone or
   speaker, the beat cannot be heard.
+- Bluetooth speakers play a little late. Move "Lights wait for the sound" in
+  Settings, Connection until the lights match the beat.
 - Beat flashes are limited to three a second. Lower Beat strength for a
   gentler show.
 - B turns blackout on and off.

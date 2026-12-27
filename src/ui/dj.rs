@@ -240,20 +240,19 @@ impl App {
 
     /// The buttons, how it's going, and what's on. Also on Home.
     pub fn dj_controls(&mut self, ui: &mut Ui, cfg: &mut Config) {
-        let (paused, playing, on, problem, (heard, all), ready, finding, away) = {
+        let v = self.shared.dj_view(&cfg.dj);
+        let ((heard, all), finding) = {
             let d = lock(&self.shared.dj);
-            (d.paused, d.now, d.on, d.problem.clone(), d.progress(), d.ready(), d.finding, d.away.clone())
+            (d.progress(), d.finding)
         };
-        // Spotify's rules don't allow its music to overlap with anything else.
-        let spotify = lock(&self.shared.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
         let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
 
         ui.horizontal(|ui| {
-            if on {
-                if ui.add_enabled(playing.is_some(), Button::new(if paused { "Play" } else { "Pause" }).min_size(vec2(80.0, 38.0))).clicked() {
+            if v.on {
+                if ui.add_enabled(v.playing, Button::new(if v.paused { "Play" } else { "Pause" }).min_size(vec2(80.0, 38.0))).clicked() {
                     ask(Ask::Pause);
                 }
-                let skip = ui.add_enabled(playing.is_some(), Button::new("Next song").min_size(vec2(100.0, 38.0)));
+                let skip = ui.add_enabled(v.playing, Button::new("Next song").min_size(vec2(100.0, 38.0)));
                 if skip.on_hover_text("Blend into the next song now").clicked() {
                     ask(Ask::Skip);
                 }
@@ -262,7 +261,7 @@ impl App {
                 }
             } else {
                 let b = Button::new(RichText::new("Start the mix").color(ROOM)).fill(TEXT).min_size(vec2(130.0, 38.0));
-                if ui.add_enabled(ready >= 2 && !spotify, b).clicked() {
+                if ui.add_enabled(v.can_start, b).clicked() {
                     if cfg.mode == Mode::Colour {
                         cfg.mode = Mode::Auto;
                     }
@@ -273,25 +272,7 @@ impl App {
             slider(ui, "Volume", &mut cfg.dj.volume);
         });
         ui.add_space(6.0);
-        let (text, colour) = if !problem.is_empty() {
-            (problem, WARN)
-        } else if spotify {
-            (if on { "Spotify is playing at the same time. Pause it there".into() } else { "Pause Spotify first".into() }, WARN)
-        } else if !away.is_empty() {
-            (format!("{away}. Trying again"), WARN)
-        } else if finding {
-            ("Getting the list of songs".into(), MUTED)
-        } else if all == 0 {
-            (if cfg.dj.from == From::Folder { "No music files were found in that folder" } else { "There are no songs in that" }.into(), WARN)
-        } else if heard < all {
-            let start = if ready >= 2 && !on { ". You can start now, and more songs join as they're ready" } else { "" };
-            (format!("Listening to your songs: {heard} of {all} done{start}"), MUTED)
-        } else if ready < 2 {
-            ("At least two songs are needed".into(), WARN)
-        } else {
-            (format!("{ready} songs ready"), MUTED)
-        };
-        ui.label(RichText::new(text).color(colour));
+        ui.label(RichText::new(v.about).color(if v.warn { WARN } else { MUTED }));
         if all == 0 && !finding && ui.button("Look again").clicked() {
             ask(Ask::Look);
         }
@@ -303,14 +284,14 @@ impl App {
             ui.painter().rect_filled(done, 2.0, TEXT);
         }
         ui.add_space(12.0);
-        self.now_and_next(ui);
+        self.now_and_next(ui, &v.doing);
     }
 
-    fn now_and_next(&self, ui: &mut Ui) {
+    fn now_and_next(&self, ui: &mut Ui, doing: &str) {
         let d = lock(&self.shared.dj);
         let Some(now) = d.now.and_then(|i| d.songs.get(i)) else {
             if d.on {
-                ui.label(RichText::new("Getting the first song ready").color(MUTED));
+                ui.label(RichText::new(doing).color(MUTED));
                 ui.add_space(12.0);
             }
             return;
@@ -334,12 +315,6 @@ impl App {
                 None if d.on => line(ui, "Next", "", "Choosing", 15.0),
                 None => {}
             }
-            let doing = match (d.on, d.blending) {
-                (false, _) => "Fading out".to_string(),
-                _ if d.paused => "Paused".to_string(),
-                (_, Some(p)) => format!("Blending, {:.0}%", p * 100.0),
-                _ => d.until_blend().map_or(String::new(), |s| format!("Next blend in {}:{:02}", s / 60, s % 60)),
-            };
             ui.label(RichText::new(doing).size(13.0).color(MUTED));
         });
         ui.add_space(12.0);

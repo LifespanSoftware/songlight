@@ -85,6 +85,8 @@ adb shell am start -n songlight.testplayer/.Player --es title Second --ei colour
 pc_says 'song Some\("Second .* \[\[[0-9]{1,2}, [0-9]{1,2}, 255\]' "keeps following with the screen off"
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
 adb shell am start -n $app/.MainActivity > /dev/null; sleep 4; shot 4-following
+tap Pause
+pc_says 'song Some\("Second .* playing false' "pauses this phone's own player"
 adb shell cmd statusbar expand-notifications; sleep 2; shot 5-notification; adb shell cmd statusbar collapse; sleep 1
 tap Blackout || true
 pc_says 'blackout true' "blacks out"

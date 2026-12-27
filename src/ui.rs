@@ -552,7 +552,21 @@ impl App {
             Follow::Only { name, .. } => format!("Ignores every app except {name}."),
         };
         ui.label(RichText::new(about).color(MUTED));
-        ui.add_space(8.0);
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label("Lights wait for the sound");
+            ui.spacing_mut().slider_width = 240.0;
+            ui.add(Slider::new(&mut cfg.delay, 0..=songlight::late::MOST).step_by(10.0).show_value(false).trailing_fill(true));
+            ui.label(format!("{:.2} s", cfg.delay as f32 / 1000.0));
+        });
+        ui.add_space(4.0);
+        let about = if self.shared.heard_in_the_room() {
+            "Not needed now, because a phone's microphone is hearing the beat."
+        } else {
+            "Bluetooth speakers play a little late. If the lights change before you hear the beat, move this until they match. Choose Pulse on Show to see it best."
+        };
+        ui.label(RichText::new(about).color(MUTED));
+        ui.add_space(12.0);
         let found = match &music.track {
             Some(t) => format!("Now following {}", t.player),
             None if !music.problem.is_empty() => music.problem.clone(),

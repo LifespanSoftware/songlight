@@ -110,9 +110,10 @@ impl Engine {
     ) -> Vec<Look> {
         let n = cfg.lights.len();
         self.looks.resize(n, Look::default());
-        let new_beat = audio.beats != self.seen_beats;
-        self.seen_beats = audio.beats;
         self.since_beat += dt;
+        // Moving the timing slider can bunch beats up, so keep to three flashes a second here too.
+        let new_beat = audio.beats != self.seen_beats && self.since_beat > crate::audio::MIN_GAP - 0.015;
+        self.seen_beats = audio.beats;
         self.pulse *= (-dt / 0.22).exp();
         if new_beat {
             self.beat += 1;

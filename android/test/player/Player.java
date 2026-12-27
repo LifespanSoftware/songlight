@@ -16,6 +16,17 @@ public final class Player extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         session = new MediaSession(this, "test");
+        session.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPause() {
+                state(PlaybackState.STATE_PAUSED);
+            }
+
+            @Override
+            public void onPlay() {
+                state(PlaybackState.STATE_PLAYING);
+            }
+        });
         session.setActive(true);
         onNewIntent(getIntent());
     }
@@ -30,6 +41,11 @@ public final class Player extends Activity {
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "Test Artist")
                 .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover)
                 .build());
-        session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build());
+        state(PlaybackState.STATE_PLAYING);
+    }
+
+    private void state(int now) {
+        long can = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
+        session.setPlaybackState(new PlaybackState.Builder().setActions(can).setState(now, 0, 1f).build());
     }
 }

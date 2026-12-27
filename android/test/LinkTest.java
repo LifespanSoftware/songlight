@@ -32,6 +32,9 @@ public final class LinkTest {
             check(l.receive().contains("\"t\":\"state\""), "gets the state of the lights");
             l.send("{\"t\":\"set\",\"mode\":\"Colour\",\"colour\":[9,8,7],\"brightness\":0.5}");
             check(until(l, "[9,8,7]"), "changes the colour");
+            l.send("{\"t\":\"set\",\"volume\":0.25,\"delay\":180}");
+            check(until(l, "\"delay\":180"), "sets the timing");
+            check(until(l, "\"volume\":0.25"), "sets the DJ's volume");
             l.send("{\"t\":\"song\",\"title\":\"Caf\u00e9\",\"artist\":\"A\",\"player\":\"Spotify\",\"playing\":true}");
             check(until(l, "Spotify on Java phone"), "shares a song");
 

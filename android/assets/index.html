@@ -55,7 +55,10 @@ label.slider span { display: flex; justify-content: space-between; color: var(--
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; touch-action: pan-y; }
 input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--text) var(--v), var(--control) var(--v)); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -10px; border-radius: 9px; background: var(--text); border: 6px solid var(--line); }
-#song { display: flex; gap: 14px; align-items: center; min-height: 64px; margin-bottom: 18px; }
+#music { padding-top: 16px; }
+#song { display: flex; gap: 14px; align-items: center; min-height: 64px; margin-bottom: 14px; }
+#player-buttons { margin-bottom: 10px; }
+#nextUp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #song .words { min-width: 0; flex: 1; }
 #song .words p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #title { font-size: 18px; }
@@ -109,7 +112,16 @@ footer a { color: #8abeff; }
       <button id="dark" aria-pressed="false">Blackout</button>
     </div>
     <canvas id="stage" aria-hidden="true"></canvas>
-    <div style="padding:16px 0 22px">
+    <div id="music">
+      <div id="song"><div id="dots" aria-hidden="true"></div><div class="words"><p id="title"></p><p id="artist" class="muted"></p><p id="player" class="muted" style="font-size:14px"></p></div></div>
+      <div class="choices even" id="player-buttons" hidden>
+        <button id="backSong">Back</button><button id="playSong"></button><button id="nextSong">Next</button><button id="stopMix">Stop</button>
+        <button class="main" id="startMix">Start the mix</button>
+      </div>
+      <p class="muted" id="nextUp"></p>
+      <p class="muted" id="doing"></p>
+    </div>
+    <div style="padding:22px 0">
       <div class="choices even" id="modes"><button data-v="Auto">Automatic</button><button data-v="Show">Light shows</button><button data-v="Colour">Colour</button></div>
       <label class="slider"><span>Brightness <b id="brightnessV"></b></span><input type="range" id="brightness" min="0" max="100"></label>
     </div>
@@ -120,7 +132,6 @@ footer a { color: #8abeff; }
     </section>
 
     <section id="auto">
-      <div id="song"><div id="dots" aria-hidden="true"></div><div class="words"><p id="title"></p><p id="artist" class="muted"></p><p id="player" class="muted" style="font-size:14px"></p></div></div>
       <div class="choices" id="effects"></div>
       <p class="muted" id="hint"></p>
     </section>
@@ -134,6 +145,22 @@ footer a { color: #8abeff; }
       <div class="choices" id="lights"></div>
       <canvas id="pad" aria-label="Colour. Swipe across for the colour, down for paler"></canvas>
       <div id="swatches"></div>
+    </section>
+
+    <section id="dj" hidden>
+      <h2>DJ</h2>
+      <p id="djAbout" role="status"></p>
+      <div id="djSettings">
+        <div class="choices even" id="styles" style="margin-top:14px"></div>
+        <p class="muted" id="styleHint" style="margin-top:12px"></p>
+        <label class="slider"><span>Volume <b id="volumeV"></b></span><input type="range" id="volume" min="0" max="100"></label>
+      </div>
+    </section>
+
+    <section id="timing" hidden>
+      <h2>Timing</h2>
+      <p class="muted" id="timingAbout"></p>
+      <label class="slider"><span>Lights wait <b id="delayV"></b></span><input type="range" id="delay" min="0" max="100"></label>
     </section>
 
     <section>
@@ -238,7 +265,8 @@ function drawStatus() {
   }
 }
 
-const SLIDERS = { brightness: 'brightness', beat: 'beat', speed: 'speed' }
+// The most each slider sends. The timing one counts in thousandths of a second.
+const SLIDERS = { brightness: 1, beat: 1, speed: 1, volume: 1, delay: 1000 }
 const held = {}
 for (const id in SLIDERS) {
   const s = $(id)
@@ -246,13 +274,13 @@ for (const id in SLIDERS) {
   s.oninput = () => {
     held[id] = Date.now()
     paint(id, s.value)
-    if (!timer) timer = setTimeout(() => { timer = 0; held[id] = Date.now(); set({ [id]: s.value / 100 }) }, 60)
+    if (!timer) timer = setTimeout(() => { timer = 0; held[id] = Date.now(); set({ [id]: id === 'delay' ? s.value * 10 : s.value / 100 }) }, 60)
   }
 }
 function paint(id, v) {
   $(id).value = v
   $(id).style.setProperty('--v', v + '%')
-  $(id + 'V').textContent = Math.round(v) + '%'
+  $(id + 'V').textContent = id === 'delay' ? (v / 100).toFixed(2) + ' s' : Math.round(v) + '%'
 }
 
 function rebuild(box, key, make) {
@@ -289,14 +317,14 @@ function drawPc() {
     }))
     return [h, box]
   }))
-  for (const id in SLIDERS) if (Date.now() - (held[id] || 0) > 700) paint(id, pc[SLIDERS[id]] * 100)
+  for (const id in SLIDERS) if (Date.now() - (held[id] || 0) > 700) paint(id, (pc[id] || 0) / SLIDERS[id] * 100)
 
   const effects = pc.effects || FIRST_EFFECTS
   rebuild($('effects'), pc.effect + effects.length, () => effects.map(([e]) => button(e, e === pc.effect, () => set({ effect: e }))))
   $('hint').textContent = (effects.find(e => e[0] === pc.effect) || ['', ''])[1] + (pc.effect === 'Smart' && pc.now ? '. Now: ' + pc.now : '')
   const s = pc.song
   $('title').textContent = s ? s.title : 'Nothing playing'
-  $('artist').textContent = s ? s.artist : 'Play a song on the PC, or turn on Music on this phone below.'
+  $('artist').textContent = s ? s.artist : pc.dj && pc.dj.can_start ? 'Start the mix, or play a song on the PC.' : 'Play a song on the PC, or turn on Music on this phone below.'
   $('artist').style.whiteSpace = s ? '' : 'normal'
   $('player').textContent = s ? s.player + (s.playing ? '' : ', paused') : ''
   $('dots').hidden = !s
@@ -305,6 +333,7 @@ function drawPc() {
     i.style.background = css(c)
     return i
   }))
+  drawMusic(s)
   if (light !== null && light >= pc.lights.length) light = null
   rebuild($('lights'), light + JSON.stringify(pc.lights.map(l => l.name)), () => [
     button('All lights', light === null, () => { light = null; drawPc(); drawPad() }),
@@ -312,6 +341,36 @@ function drawPc() {
   ])
   if (pc.mode === 'Colour' && !padHeld) drawPad()
 }
+
+// Buttons for the DJ, this phone's own player, or the PC's. An older SongLight on the PC has none.
+function drawMusic(song) {
+  const dj = pc.dj
+  $('dj').hidden = $('timing').hidden = !dj
+  const mine = !!song && pc.mine && !(dj && dj.on)
+  const works = !!dj && (dj.on ? dj.playing : !!song && (mine || !pc.elsewhere))
+  $('backSong').hidden = !works || dj.on
+  $('playSong').hidden = $('nextSong').hidden = !works
+  $('playSong').textContent = song && song.playing ? 'Pause' : 'Play'
+  $('stopMix').hidden = !dj || !dj.on
+  $('startMix').hidden = !dj || !dj.can_start || (!!song && song.playing)
+  $('player-buttons').hidden = [...$('player-buttons').children].every(b => b.hidden)
+  $('nextUp').textContent = dj && dj.on && dj.next ? 'Next: ' + dj.next.filter(Boolean).join(', ') : ''
+  $('doing').textContent = dj ? dj.doing : ''
+  if (!dj) return
+  $('djAbout').textContent = dj.about
+  $('djAbout').className = dj.warn ? 'warn' : 'muted'
+  $('djSettings').hidden = !dj.chosen
+  rebuild($('styles'), pc.style, () => pc.styles.map(([id, name]) => button(name, id === pc.style, () => set({ style: id }))))
+  $('styleHint').textContent = pc.styles.find(s => s[0] === pc.style)[2]
+  $('timingAbout').textContent = pc.ears
+    ? "Not needed now, because a phone's microphone is hearing the beat."
+    : 'Bluetooth speakers play a little late. If the lights change before you hear the beat, move this until they match.'
+}
+function press(name) {
+  if (pc.mine && !pc.dj.on && name !== 'Start') ask({ do: 'player', button: name })
+  else send({ t: 'press', button: name })
+}
+for (const [id, name] of [['backSong', 'Back'], ['playSong', 'Play'], ['nextSong', 'Next'], ['stopMix', 'Stop'], ['startMix', 'Start']]) $(id).onclick = () => press(name)
 
 // The lights, as beams. Each frame moves a little towards the newest state.
 let looks = []

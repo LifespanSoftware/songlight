@@ -5,6 +5,7 @@ pub mod dmx;
 pub mod engine;
 pub mod guard;
 pub mod jellyfin;
+pub mod late;
 pub mod model;
 pub mod music;
 pub mod palette;
@@ -83,6 +84,18 @@ impl Shared {
         }
     }
 
+    /// What the DJ is doing, for the window and phones.
+    pub fn dj_view(&self, cfg: &dj::Settings) -> dj::View {
+        // Spotify's rules don't allow its music to overlap with anything else.
+        let spotify = lock(&self.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
+        lock(&self.dj).view(cfg, spotify)
+    }
+
+    /// The beat comes from a phone's microphone, which hears the speakers just as people do.
+    pub fn heard_in_the_room(&self) -> bool {
+        lock(&self.dj).now.is_none() && lock(&self.remote).hears()
+    }
+
     /// The song and sound the lights follow now, from the DJ, a phone or this PC.
     pub fn now(&self) -> (music::MusicState, audio::AudioState) {
         let (m, a) = (lock(&self.music).clone(), lock(&self.audio).clone());
@@ -98,6 +111,7 @@ impl Shared {
 pub fn run_output(shared: Arc<Shared>) {
     let mut engine = engine::Engine::default();
     let mut sender = dmx::Sender::default();
+    let mut late = late::Late::default();
     let frame = Duration::from_millis(25);
     let mut last = Instant::now();
     while !shared.stopping() {
@@ -106,6 +120,8 @@ pub fn run_output(shared: Arc<Shared>) {
         last = start;
         let cfg = lock(&shared.cfg).clone();
         let (music, audio) = shared.now();
+        let wait = if shared.heard_in_the_room() { 0 } else { cfg.delay };
+        let (track, audio) = late.pass(start, (music.track, audio), wait);
         let test = {
             let mut t = lock(&shared.test);
             if t.is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(1500)) {
@@ -114,7 +130,7 @@ pub fn run_output(shared: Arc<Shared>) {
             t.map(|(i, _)| i)
         };
         let blackout = shared.blackout.load(Ordering::Relaxed);
-        let looks = engine.step(dt, &cfg, music.track.as_ref(), &audio, blackout, test);
+        let looks = engine.step(dt, &cfg, track.as_ref(), &audio, blackout, test);
         let status = sender.send(&cfg.output, &engine::render(&cfg.lights, &looks));
         *lock(&shared.live) = Live { looks, effect: engine.current_effect(), output: status };
         if let Some(rest) = frame.checked_sub(start.elapsed()) {

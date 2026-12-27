@@ -191,6 +191,8 @@ pub struct Config {
     pub brightness: f32,
     pub beat_strength: f32,
     pub speed: f32,
+    /// Thousandths of a second the lights wait, for speakers that play late.
+    pub delay: u32,
     pub follow: Follow,
     pub updates: Updates,
     pub phones: crate::remote::Phones,
@@ -265,6 +267,7 @@ impl Default for Config {
             brightness: 1.0,
             beat_strength: 0.6,
             speed: 0.5,
+            delay: 0,
             follow: Follow::default(),
             updates: Updates::Auto,
             phones: Default::default(),

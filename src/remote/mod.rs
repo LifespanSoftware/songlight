@@ -3,7 +3,9 @@ pub mod crypto;
 
 use crate::audio::{AudioState, Detector};
 use crate::model::{Config, Effect, Mode, Rgb};
-use crate::music::{MusicState, Track};
+use crate::dj::{plan::Style, Ask};
+use crate::late;
+use crate::music::{Control, MusicState, Track};
 use crate::{dmx, lock, shows, Shared};
 use crypto::{hex, unhex, Channel};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,8 @@ const CODE_LASTS: Duration = Duration::from_secs(300);
 const TRIES: u32 = 5;
 const LARGEST: usize = 256 * 1024;
 const QUIET: Duration = Duration::from_secs(8);
+/// A phone's beat is used for this long after it last sent one.
+const HEARD: Duration = Duration::from_secs(2);
 static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -111,12 +115,17 @@ impl Remote {
         self.song.is_some()
     }
 
+    /// A phone's microphone is giving the beat.
+    pub fn hears(&self) -> bool {
+        self.song.is_some() && self.beat.as_ref().is_some_and(|b| b.1.elapsed() < HEARD)
+    }
+
     /// The song and sound to follow: a phone's while it shares, otherwise this PC's.
     pub fn choose(&self, mut music: MusicState, mut audio: AudioState) -> (MusicState, AudioState) {
         if let Some((_, track)) = &self.song {
             music.track = Some(track.clone());
             music.problem.clear();
-            if let Some((_, _, a)) = self.beat.as_ref().filter(|b| b.1.elapsed() < Duration::from_secs(2)) {
+            if let Some((_, _, a)) = self.beat.as_ref().filter(|b| b.1.elapsed() < HEARD) {
                 audio = a.clone();
             }
         }
@@ -343,6 +352,9 @@ fn state(shared: &Shared, id: &str) -> Value {
     let cfg = lock(&shared.cfg).clone();
     let live = lock(&shared.live).clone();
     let (music, _) = shared.now();
+    let dj = shared.dj_view(&cfg.dj);
+    let ears = shared.heard_in_the_room();
+    let styles = Style::ALL.map(|s| (s, s.label(), s.hint()));
     let r = lock(&shared.remote);
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
     let lights: Vec<Value> = cfg
@@ -375,7 +387,9 @@ fn state(shared: &Shared, id: &str) -> Value {
         "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.speed,
         "blackout": shared.blackout.load(Ordering::Relaxed),
         "ok": ok, "output": output, "lights": lights, "song": song,
-        "mine": r.song.as_ref().is_some_and(|s| s.0 == id),
+        "mine": r.song.as_ref().is_some_and(|s| s.0 == id), "elsewhere": r.has_song(),
+        "dj": dj, "style": cfg.dj.style, "styles": styles, "volume": cfg.dj.volume,
+        "delay": cfg.delay, "ears": ears,
     })
 }
 
@@ -385,12 +399,24 @@ enum Message {
     Ping,
     Hi { name: String },
     Set(Change),
+    /// A music button.
+    Press { button: Button },
     Song { title: String, artist: String, player: String, playing: bool, cover: Option<String> },
     /// Stop following this phone.
     Quiet,
     /// Loudness of the bass and of everything, for each hundredth of a second. The
     /// phone works these out itself: its microphone's sound never leaves it.
     Beat { v: Vec<[f32; 2]> },
+}
+
+#[derive(Deserialize, Clone, Copy)]
+enum Button {
+    Play,
+    Next,
+    Back,
+    /// Starts and stops the DJ.
+    Start,
+    Stop,
 }
 
 #[derive(Deserialize, Default)]
@@ -403,6 +429,10 @@ struct Change {
     beat: Option<f32>,
     speed: Option<f32>,
     blackout: Option<bool>,
+    /// How loud the DJ plays.
+    volume: Option<f32>,
+    style: Option<Style>,
+    delay: Option<u32>,
     colour: Option<Rgb>,
     /// Which light the colour is for. All of them if left out.
     light: Option<usize>,
@@ -417,6 +447,9 @@ fn apply(cfg: &mut Config, c: &Change) {
     set(&mut cfg.brightness, c.brightness);
     set(&mut cfg.beat_strength, c.beat);
     set(&mut cfg.speed, c.speed);
+    set(&mut cfg.dj.volume, c.volume);
+    cfg.dj.style = c.style.unwrap_or(cfg.dj.style);
+    cfg.delay = c.delay.unwrap_or(cfg.delay).min(late::MOST);
     cfg.mode = c.mode.unwrap_or(cfg.mode);
     cfg.effect = c.effect.unwrap_or(cfg.effect);
     if let Some(s) = c.show.as_deref().and_then(shows::find) {
@@ -459,11 +492,33 @@ impl FromPhone {
                 }
                 apply(&mut lock(&self.shared.cfg), &c);
             }
+            Message::Press { button } => self.press(button),
             Message::Quiet => lock(&self.shared.remote).forget_music(&self.id),
             Message::Song { title, artist, player, playing, cover } => self.song(title, artist, player, playing, cover),
             Message::Beat { v } => {
                 v.iter().take(200).for_each(|[low, all]| self.beat.hop(*low, *all));
                 lock(&self.shared.remote).beat = Some((self.id.clone(), Instant::now(), self.beat.state.clone()));
+            }
+        }
+    }
+
+    fn press(&self, b: Button) {
+        let s = &self.shared;
+        match b {
+            Button::Play => s.control(Control::PlayPause),
+            Button::Next => s.control(Control::Next),
+            Button::Back => s.control(Control::Previous),
+            Button::Stop => lock(&s.dj).asks.push(Ask::Stop),
+            Button::Start => {
+                let cfg = lock(&s.cfg).dj.clone();
+                if s.dj_view(&cfg).can_start {
+                    let mut cfg = lock(&s.cfg);
+                    if cfg.mode == Mode::Colour {
+                        cfg.mode = Mode::Auto;
+                    }
+                    drop(cfg);
+                    lock(&s.dj).asks.push(Ask::Start);
+                }
             }
         }
     }
@@ -573,6 +628,22 @@ mod tests {
         let cfg = lock(&shared.cfg).clone();
         assert_eq!((cfg.mode, cfg.show.as_str()), (Mode::Show, "ocean"));
         assert_eq!(cfg.phones.paired[0].name, "Test phone");
+
+        // Music buttons and timing.
+        c.send(json!({"t":"set","volume":0.3,"style":"Chill","delay":99999}));
+        c.send(json!({"t":"press","button":"Next"}));
+        c.send(json!({"t":"press","button":"Start"}));
+        std::thread::sleep(Duration::from_millis(300));
+        let cfg = lock(&shared.cfg).clone();
+        assert_eq!((cfg.dj.volume, cfg.dj.style, cfg.delay), (0.3, Style::Chill, late::MOST));
+        assert_eq!(*lock(&shared.controls), [Control::Next]);
+        assert!(lock(&shared.dj).asks.is_empty(), "nothing to mix yet");
+        lock(&shared.dj).on = true;
+        c.send(json!({"t":"press","button":"Next"}));
+        c.send(json!({"t":"press","button":"Stop"}));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(lock(&shared.dj).asks, [Ask::Skip, Ask::Stop]);
+        *lock(&shared.dj) = Default::default();
         assert!(lock(&shared.remote).is_connected(ID));
 
         // Its song leads while it shares one.
@@ -581,7 +652,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let (m, a) = shared.now();
         assert_eq!(m.track.unwrap().player, "Spotify on Test phone");
-        assert!(a.working);
+        assert!(a.working && shared.heard_in_the_room());
         c.send(json!({"t":"quiet"}));
         std::thread::sleep(Duration::from_millis(200));
         assert!(shared.now().0.track.is_none());

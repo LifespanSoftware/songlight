@@ -132,14 +132,35 @@ public final class MusicService extends Service {
         }
     }
 
-    private JSONObject song() throws JSONException {
-        MediaSessionManager m = getSystemService(MediaSessionManager.class);
-        List<MediaController> all = m.getActiveSessions(new ComponentName(this, SongAccess.class));
+    /** The player on this phone that the lights follow. */
+    private static MediaController player(Context context) {
+        MediaSessionManager m = context.getSystemService(MediaSessionManager.class);
+        List<MediaController> all = m.getActiveSessions(new ComponentName(context, SongAccess.class));
         MediaController best = null;
         for (MediaController c : all) {
             if (c.getMetadata() == null || text(c.getMetadata(), MediaMetadata.METADATA_KEY_TITLE).isEmpty()) continue;
             if (best == null || (playing(c) && !playing(best))) best = c;
         }
+        return best;
+    }
+
+    /** Presses a button on that player. */
+    static void press(Context context, String button) {
+        try {
+            MediaController c = hasSongAccess(context) ? player(context) : null;
+            if (c == null) return;
+            MediaController.TransportControls t = c.getTransportControls();
+            if (button.equals("Next")) t.skipToNext();
+            else if (button.equals("Back")) t.skipToPrevious();
+            else if (playing(c)) t.pause();
+            else t.play();
+        } catch (RuntimeException e) {
+            // The player closed just then.
+        }
+    }
+
+    private JSONObject song() throws JSONException {
+        MediaController best = player(this);
         if (best == null) return null;
         MediaMetadata d = best.getMetadata();
         String artist = text(d, MediaMetadata.METADATA_KEY_ARTIST);

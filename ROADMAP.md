@@ -24,13 +24,13 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Spot build-ups before a drop in Spotify and other players, as the DJ does with your own files.
 - Tap tempo, for when the beat is hard to hear.
 - Use a microphone or line input, for DJ mixers and live bands.
-- A timing slider, for Bluetooth speakers that play late.
 - Follow Spotify playing on another device. Spotify's own service needs a sign-in and a Premium account for this.
 
 ## DJ
 
-- Run the DJ and music buttons from the phone.
-- Song requests: choose what plays next.
+- Song requests: choose what plays next, on the PC or in the Android app.
+- Requests from guests, who scan a QR code and ask for a song from their own phones.
+- A party timer: set a finish time, and the mix builds, peaks, then winds down with calmer songs and warmer lights.
 - Build the mix from a playlist file or chosen songs instead of a whole folder.
 - Set how lively the mix is, and how long it lasts.
 - Mix music from Plex, and from Navidrome and other Subsonic servers, as Jellyfin does now.
@@ -42,6 +42,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Make and save your own light shows.
 - Saved scenes on number keys.
 - A look for each playlist.
+- Schedules, such as a calm show at sunset or a gentle wake-up. The PC has to be on.
 - Strobe, off by default, with a photosensitivity warning.
 - Run from the notification area and start with Windows.
 - MIDI controllers and Stream Deck.

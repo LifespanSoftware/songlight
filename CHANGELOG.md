@@ -20,6 +20,8 @@ the next day's if that one is already out.
 - Spotify playlists: DJ can fill a new private playlist in your Spotify account with songs for the style you choose. It needs Spotify Premium and a short, one-time setup.
 - Home: a page you arrange yourself. Press Customise to choose its parts, such as your lights, the song, effects, light shows, colours and DJ, and put them in any order.
 - A lock for Settings, with a PIN or Windows Hello, so nobody changes your lights or connection by accident.
+- Music buttons in the Android app: start and stop the DJ, play, pause and skip, and set its style and volume. They work Spotify and other players on the PC too, or the phone's own player while the lights follow the phone.
+- A timing slider for speakers that play late, such as Bluetooth ones. The lights wait up to a second, so they land on the beat you hear. It's in Settings under Connection, and in the Android app.
 
 ### Changed
 
@@ -55,6 +57,9 @@ the next day's if that one is already out.
 - Turn off the PIN and press Turn on Windows Hello: Windows checks it's you, and asks again after Lock now.
 - On DJ, press Jellyfin server, type your server's address and press Connect: a six-digit code appears. Type it into Jellyfin under Quick Connect: SongLight says it's connected.
 - Press Choose music, pick a playlist, then Start the mix: songs from the server play and blend.
+- In the Android app, press Start the mix, then Pause, Play, Next and Stop: the PC does each one, and the app shows what's next.
+- Play a song in Spotify on the PC and press Pause and Next in the Android app: Spotify does each one.
+- With Pulse chosen and a song playing, move Lights wait in the Android app to 0.50 s: the lights fall behind the beat. Put it back to 0.00 s: they match again.
 
 ## [0.1.1] - 2026-12-27
 
