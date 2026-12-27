@@ -9,6 +9,8 @@ day at most: every change made on the same day goes under that day's version.
 ### Added
 
 - Choose which music app the lights follow: Spotify first, whatever is playing, or only the one you pick, such as Apple Music, VLC or a browser. Pick it under Follow on Connection. The song panel shows which app it is following.
+- SongLight for Android. Control the lights over Wi-Fi from a phone: colours, brightness, effects and Blackout. Turn it on under Phone, then type the code the PC shows.
+- Lights can follow the music playing on the phone, from Spotify and other players, with the screen off too. The phone hears the beat with its microphone, and the sound never leaves it.
 
 ### Try it
 

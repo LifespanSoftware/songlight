@@ -4,6 +4,7 @@ pub mod engine;
 pub mod model;
 pub mod music;
 pub mod palette;
+pub mod remote;
 pub mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +20,7 @@ pub struct Shared {
     pub blackout: AtomicBool,
     pub stop: AtomicBool,
     pub update: Mutex<update::State>,
+    pub remote: Mutex<remote::Remote>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -45,8 +47,14 @@ impl Shared {
             blackout: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             update: Default::default(),
+            remote: Default::default(),
             test: Mutex::new(None),
         })
+    }
+    /// The song and sound the lights follow now, from this PC or a phone.
+    pub fn now(&self) -> (music::MusicState, audio::AudioState) {
+        let (m, a) = (lock(&self.music).clone(), lock(&self.audio).clone());
+        lock(&self.remote).choose(m, a)
     }
     pub fn stopping(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
@@ -64,8 +72,7 @@ pub fn run_output(shared: Arc<Shared>) {
         let dt = (start - last).as_secs_f32().min(0.25);
         last = start;
         let cfg = lock(&shared.cfg).clone();
-        let track = lock(&shared.music).track.clone();
-        let audio = lock(&shared.audio).clone();
+        let (music, audio) = shared.now();
         let test = {
             let mut t = lock(&shared.test);
             if t.is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(1500)) {
@@ -74,7 +81,7 @@ pub fn run_output(shared: Arc<Shared>) {
             t.map(|(i, _)| i)
         };
         let blackout = shared.blackout.load(Ordering::Relaxed);
-        let looks = engine.step(dt, &cfg, track.as_ref(), &audio, blackout, test);
+        let looks = engine.step(dt, &cfg, music.track.as_ref(), &audio, blackout, test);
         let status = sender.send(&cfg.output, &engine::render(&cfg.lights, &looks));
         *lock(&shared.live) = Live { looks, effect: engine.current_effect(), output: status };
         if let Some(rest) = frame.checked_sub(start.elapsed()) {

@@ -25,6 +25,11 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "defa
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+hmac = "0.12"
+aes-gcm = "0.10"
+num-bigint = "0.4"
+getrandom = "0.3"
+base64 = "0.22"
 serialport = { version = "4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

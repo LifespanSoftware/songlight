@@ -71,11 +71,15 @@ impl Detector {
         if self.n == self.hop {
             let (l, all) = ((self.sum_low / self.hop as f32).sqrt(), (self.sum_all / self.hop as f32).sqrt());
             (self.n, self.sum_low, self.sum_all) = (0, 0.0, 0.0);
-            self.hop_done(l, all);
+            self.hop(l, all);
         }
     }
 
-    fn hop_done(&mut self, low: f32, all: f32) {
+    /// Takes the loudness of the bass, and of everything, over the next hundredth of
+    /// a second. Phones send these instead of sound.
+    pub fn hop(&mut self, low: f32, all: f32) {
+        let ok = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let (low, all) = (ok(low), ok(all));
         // Recent peaks set the scale, so the Spotify volume slider does not matter.
         let fall = (-self.dt / 8.0).exp();
         self.peak_low = (self.peak_low * fall).max(low);

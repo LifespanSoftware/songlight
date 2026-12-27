@@ -156,6 +156,7 @@ pub struct Config {
     pub speed: f32,
     pub follow: Follow,
     pub updates: Updates,
+    pub phones: crate::remote::Phones,
     /// Colours the user chose for particular songs.
     pub songs: BTreeMap<String, Vec<Rgb>>,
 }
@@ -180,6 +181,7 @@ impl Default for Config {
             speed: 0.5,
             follow: Follow::default(),
             updates: Updates::Auto,
+            phones: Default::default(),
             songs: BTreeMap::new(),
         }
     }

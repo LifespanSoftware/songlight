@@ -1,7 +1,7 @@
 use eframe::egui::{self, *};
 use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, OutputKind, Rgb, Role, PRESETS};
 use songlight::update::{self, Ask, Phase, Updates};
-use songlight::{dmx, palette, engine::Look, lock, music::MusicState, Live, Shared};
+use songlight::{audio::AudioState, dmx, palette, engine::Look, lock, music::MusicState, remote, Live, Shared};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +21,7 @@ enum Page {
     Show,
     Lights,
     Connection,
+    Phone,
     About,
 }
 
@@ -34,6 +35,7 @@ pub struct App {
     ports: Vec<(String, String)>,
     selected: Option<usize>,
     open_channels: Option<usize>,
+    pair_when_ready: bool,
 }
 
 impl App {
@@ -50,6 +52,7 @@ impl App {
             ports: dmx::ports(),
             selected: None,
             open_channels: None,
+            pair_when_ready: false,
         }
     }
 
@@ -71,16 +74,17 @@ impl eframe::App for App {
         let before = lock(&self.shared.cfg).clone();
         let mut cfg = before.clone();
         let live = lock(&self.shared.live).clone();
-        let music = lock(&self.shared.music).clone();
+        let (music, audio) = self.shared.now();
         self.selected = self.selected.filter(|&i| i < cfg.lights.len());
 
         Panel::top("bar")
             .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(20, 12)))
             .show(ui, |ui| self.bar(ui, &live));
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
-            Page::Show => self.show_page(ui, &mut cfg, &live, &music),
+            Page::Show => self.show_page(ui, &mut cfg, &live, &music, &audio),
             Page::Lights => page(ui, |ui| self.lights_page(ui, &mut cfg)),
             Page::Connection => page(ui, |ui| self.connection_page(ui, &mut cfg, &live, &music)),
+            Page::Phone => page(ui, |ui| self.phone_page(ui, &mut cfg)),
             Page::About => page(ui, |ui| self.about_page(ui, &mut cfg)),
         });
 
@@ -105,7 +109,7 @@ impl eframe::App for App {
 impl App {
     fn bar(&mut self, ui: &mut Ui, live: &Live) {
         ui.horizontal(|ui| {
-            for (p, name) in [(Page::Show, "Show"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::About, "About")] {
+            for (p, name) in [(Page::Show, "Show"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
                 if choice(ui, self.page == p, name).clicked() {
                     self.page = p;
                     if p == Page::Connection {
@@ -147,7 +151,7 @@ impl App {
         });
     }
 
-    fn show_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState) {
+    fn show_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
         let controls = 330.0;
         let height = (ui.available_height() - controls).max(180.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
@@ -169,7 +173,7 @@ impl App {
                 });
                 ui.add_space(16.0);
                 match cfg.mode {
-                    Mode::Auto => self.auto_controls(ui, cfg, live, music),
+                    Mode::Auto => self.auto_controls(ui, cfg, live, music, audio),
                     Mode::Colour => self.colour_controls(ui, cfg),
                 }
             });
@@ -222,11 +226,10 @@ impl App {
         }
     }
 
-    fn auto_controls(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState) {
+    fn auto_controls(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
         ui.columns(2, |col| {
             self.song(&mut col[0], cfg, music);
             let ui = &mut col[1];
-            let audio = lock(&self.shared.audio).clone();
             ui.horizontal_wrapped(|ui| {
                 for e in Effect::ALL {
                     if choice(ui, cfg.effect == e, e.label()).on_hover_text(e.hint()).clicked() {
@@ -259,7 +262,7 @@ impl App {
                 } else if audio.level > 0.02 {
                     ("Listening for the beat".into(), MUTED)
                 } else {
-                    ("No sound from this PC".into(), MUTED)
+                    ("No sound to follow".into(), MUTED)
                 };
                 ui.add(Label::new(RichText::new(t).color(c)).truncate());
             });
@@ -554,6 +557,88 @@ impl App {
 }
 
 impl App {
+    fn phone_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        heading(ui, "Phone", "Control the lights from the SongLight Android app, on the same Wi-Fi as this PC.");
+        if ui.checkbox(&mut cfg.phones.on, "Let paired phones control the lights").changed() && cfg.phones.on {
+            self.pair_when_ready = cfg.phones.paired.is_empty();
+        }
+        if !cfg.phones.on {
+            ui.add_space(8.0);
+            ui.label(RichText::new("Windows may ask whether to let SongLight use your network. Allow it on private networks.").color(MUTED));
+            return;
+        }
+        ui.add_space(16.0);
+        let (code, note, problem, connected) = {
+            let mut r = lock(&self.shared.remote);
+            if self.pair_when_ready && !cfg.phones.pc_id.is_empty() && r.problem.is_empty() {
+                self.pair_when_ready = false;
+                r.new_code();
+            }
+            let connected: Vec<bool> = cfg.phones.paired.iter().map(|p| r.is_connected(&p.id)).collect();
+            (r.code.clone(), r.note.clone(), r.problem.clone(), connected)
+        };
+        if !problem.is_empty() {
+            ui.label(RichText::new(problem).color(WARN));
+            ui.add_space(8.0);
+        }
+        match code {
+            Some(c) => {
+                Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(24, 18)).show(ui, |ui| {
+                    ui.label("In the app, choose this PC and type");
+                    ui.label(RichText::new(format!("{} {}", &c.digits[..3], &c.digits[3..])).size(52.0));
+                    let address = remote::local_address().map_or(String::new(), |a| format!(". Address: {a}"));
+                    ui.label(RichText::new(format!("This PC is {}{address}", remote::pc_name())).color(MUTED));
+                    let s = c.seconds_left();
+                    ui.label(RichText::new(format!("The code works once, for another {}:{:02}", s / 60, s % 60)).color(MUTED));
+                });
+                ui.add_space(8.0);
+                if ui.button("Cancel").clicked() {
+                    lock(&self.shared.remote).code = None;
+                }
+            }
+            None => {
+                if !note.is_empty() {
+                    ui.label(RichText::new(note).color(WARN));
+                    ui.add_space(4.0);
+                }
+                if ui.add(Button::new(RichText::new("Pair a phone").color(ROOM)).fill(TEXT).min_size(vec2(120.0, 34.0))).clicked() {
+                    lock(&self.shared.remote).new_code();
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Need the app?").color(MUTED));
+                    ui.hyperlink_to("Get SongLight-Android.apk", concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"));
+                });
+            }
+        }
+        ui.add_space(24.0);
+        if cfg.phones.paired.is_empty() {
+            return;
+        }
+        ui.label(RichText::new("Paired phones").size(18.0));
+        ui.add_space(6.0);
+        let mut remove = None;
+        for (i, p) in cfg.phones.paired.iter().enumerate() {
+            Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(&p.name);
+                    let on = connected.get(i) == Some(&true);
+                    ui.label(RichText::new(if on { "Connected" } else { "Not connected" }).color(MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Remove").on_hover_text("This phone will need a new code to connect again").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
+            });
+            ui.add_space(6.0);
+        }
+        if let Some(i) = remove {
+            cfg.phones.paired.remove(i);
+        }
+    }
+
     fn about_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
         about(ui);
         ui.add_space(32.0);

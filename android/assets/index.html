@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SongLight</title>
+<style>
+:root { --room: #0d0d10; --panel: #18181c; --control: #2b2b32; --line: #3a3a43; --text: #eceae5; --muted: #a4a2a0; --warn: #ffa85c; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: var(--room); color: var(--text); font: 16px/1.45 system-ui, sans-serif; color-scheme: dark; }
+body { margin: 0; user-select: none; -webkit-user-select: none; }
+main { max-width: 560px; margin: 0 auto; padding: 0 20px 40px; }
+h1 { font-size: 26px; font-weight: 500; margin: 0; line-height: 1.2; }
+h2 { font-size: 19px; font-weight: 500; margin: 0 0 4px; }
+p { margin: 0; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.warn { color: var(--warn); }
+button, input { font: inherit; color: inherit; border: 0; border-radius: 8px; }
+button { min-height: 48px; padding: 0 16px; background: var(--control); touch-action: manipulation; }
+button:active { background: var(--line); }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+button[aria-pressed=true], button.main { background: var(--text); color: var(--room); }
+button:disabled { opacity: .5; }
+input[type=text], input[type=tel] { width: 100%; height: 56px; padding: 0 16px; background: #101013; border: 1px solid var(--line); user-select: text; -webkit-user-select: text; }
+section { padding: 22px 0; border-top: 1px solid var(--control); }
+
+#find { padding-top: 56px; }
+#find p, #code p { max-width: 38ch; }
+#pcs { list-style: none; padding: 0; margin: 28px 0; display: grid; gap: 10px; }
+#pcs button { width: 100%; min-height: 64px; display: flex; justify-content: space-between; align-items: center; text-align: left; background: var(--panel); }
+#code { padding-top: 56px; }
+#digits { font-size: 40px; letter-spacing: .28em; height: 84px; text-align: center; margin: 28px 0 16px; padding: 0 0 0 .28em; font-variant-numeric: tabular-nums; }
+.row { display: flex; gap: 10px; align-items: center; }
+.row > .grow { flex: 1; min-width: 0; }
+
+#top { position: sticky; top: 0; z-index: 2; background: var(--room); padding: 12px 20px; margin: 0 -20px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+#top div { min-width: 0; }
+#pc, #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status { font-size: 14px; line-height: 1.3; }
+#dark { flex: none; }
+#dark[aria-pressed=true] { background: var(--warn); }
+#stage { display: block; width: calc(100% + 40px); height: 190px; margin: 0 -20px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices.two { display: grid; grid-template-columns: 1fr 1fr; }
+label.slider { display: block; margin-top: 18px; }
+label.slider span { display: flex; justify-content: space-between; color: var(--muted); }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; touch-action: pan-y; }
+input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--text) var(--v), var(--control) var(--v)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -10px; border-radius: 9px; background: var(--text); border: 6px solid var(--line); }
+#song { display: flex; gap: 14px; align-items: center; min-height: 64px; margin-bottom: 18px; }
+#song .words { min-width: 0; flex: 1; }
+#song .words p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title { font-size: 18px; }
+#dots { flex: none; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; display: flex; background: var(--control); }
+#dots i { flex: 1; }
+#hint { margin: 12px 0 0; min-height: 1.45em; }
+#pad { display: block; width: 100%; height: 170px; border-radius: 8px; margin: 14px 0; touch-action: none; }
+#swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+#swatches button { min-height: 0; aspect-ratio: 1; padding: 0; }
+.switch { display: flex; align-items: center; gap: 16px; min-height: 56px; }
+.switch span { flex: 1; }
+.switch input { -webkit-appearance: none; appearance: none; flex: none; width: 56px; height: 32px; border-radius: 16px; background: var(--control); position: relative; margin: 0; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.switch input:checked { background: var(--text); }
+.switch input:checked::after { transform: translateX(24px); background: var(--room); }
+.need { background: var(--panel); border-radius: 8px; padding: 16px; margin: 10px 0; display: grid; gap: 12px; }
+footer { padding-top: 22px; border-top: 1px solid var(--control); display: grid; gap: 14px; justify-items: start; font-size: 14px; }
+footer a { color: #8abeff; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div id="find" hidden>
+    <h1>SongLight</h1>
+    <p class="muted" style="margin-top:10px">Open SongLight on the PC your lights are plugged into. Go to Phone and press Pair a phone.</p>
+    <p class="warn" id="findProblem" role="status" style="margin-top:14px"></p>
+    <ul id="pcs"></ul>
+    <p class="muted" id="looking">Looking for PCs on this Wi-Fi</p>
+    <button id="showAddress" style="margin-top:20px">Enter the PC's address</button>
+    <form id="address" hidden style="margin-top:20px">
+      <label for="host" class="muted">Address shown on the PC's Phone page</label>
+      <div class="row" style="margin-top:8px">
+        <input class="grow" type="text" id="host" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20">
+        <button class="main" style="min-height:56px">Next</button>
+      </div>
+    </form>
+  </div>
+
+  <form id="code" hidden>
+    <h1>Type the code</h1>
+    <p class="muted" style="margin-top:10px" id="codeAbout"></p>
+    <input type="tel" id="digits" maxlength="6" autocomplete="off" aria-label="Six-digit code">
+    <p class="warn" id="codeProblem" role="alert" style="margin-bottom:16px"></p>
+    <div class="row"><button class="main grow" id="pair">Pair</button><button type="button" id="back">Back</button></div>
+  </form>
+
+  <div id="control" hidden>
+    <div id="top">
+      <div><p id="pc"></p><p id="status" class="muted" role="status"></p></div>
+      <button id="dark" aria-pressed="false">Blackout</button>
+    </div>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <div style="padding:16px 0 22px">
+      <div class="choices two" id="modes"><button data-v="Auto">Automatic</button><button data-v="Colour">Colour</button></div>
+      <label class="slider"><span>Brightness <b id="brightnessV"></b></span><input type="range" id="brightness" min="0" max="100"></label>
+    </div>
+
+    <section id="auto">
+      <div id="song"><div id="dots" aria-hidden="true"></div><div class="words"><p id="title"></p><p id="artist" class="muted"></p><p id="player" class="muted" style="font-size:14px"></p></div></div>
+      <div class="choices" id="effects"></div>
+      <p class="muted" id="hint"></p>
+      <label class="slider"><span>Beat strength <b id="beatV"></b></span><input type="range" id="beat" min="0" max="100"></label>
+      <label class="slider"><span>Speed <b id="speedV"></b></span><input type="range" id="speed" min="0" max="100"></label>
+    </section>
+
+    <section id="colour">
+      <div class="choices" id="lights"></div>
+      <canvas id="pad" aria-label="Colour. Swipe across for the colour, down for paler"></canvas>
+      <div id="swatches"></div>
+    </section>
+
+    <section>
+      <h2>Music on this phone</h2>
+      <label class="switch"><span>Lights follow what this phone plays</span><input type="checkbox" role="switch" id="share"></label>
+      <div class="need" id="needSong">
+        <p>To see which song is playing, Android needs you to turn on notification access for SongLight. It only looks at the song and never reads your notifications.</p>
+        <button class="main" id="songAccess">Turn on access</button>
+        <p class="muted">If the switch is greyed out, open <b>App settings</b>, tap the three dots, choose <b>Allow restricted settings</b>, then try again.</p>
+        <button id="appSettings">App settings</button>
+      </div>
+      <label class="switch"><span>Hear the beat with the microphone<br><small class="muted">The sound stays on this phone. Only its loudness is sent.</small></span><input type="checkbox" role="switch" id="mic"></label>
+      <div class="need" id="needMic">
+        <p>The microphone isn't allowed, so the lights use the song's colours without its beat.</p>
+        <button id="micSettings">App settings</button>
+      </div>
+    </section>
+
+    <footer>
+      <button id="forget">Disconnect from this PC</button>
+      <p class="muted">SongLight <span id="version"></span><br>Copyright © 2026 <a href="https://lifespansoftware.com/">LifespanSoftware.com</a></p>
+      <p class="muted">Not made or endorsed by Spotify.</p>
+    </footer>
+  </div>
+</main>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const ask = m => window.Phone && Phone.ask(JSON.stringify(m))
+const send = what => ask({ do: 'send', what })
+const set = c => send({ t: 'set', ...c })
+let app = {}, pc = null, target = null, light = null, sure = 0
+
+const EFFECTS = {
+  Smart: 'Picks an effect to suit how lively the music is',
+  Flow: 'Colours drift slowly across the lights',
+  Pulse: 'All lights swell together on the beat',
+  Chase: 'A bright light steps along on each beat',
+  Split: 'Alternate lights swap colours on the beat'
+}
+const SWATCHES = { Red: [255,0,0], Orange: [255,80,0], Amber: [255,150,0], Yellow: [255,220,0], Lime: [140,255,0], Green: [0,255,0], Turquoise: [0,255,150], Cyan: [0,220,255], Sky: [0,120,255], Blue: [0,0,255], Violet: [120,0,255], Magenta: [255,0,220], Pink: [255,40,120], 'Warm white': [255,190,110], White: [255,255,255], 'Cool white': [190,215,255] }
+const css = c => `rgb(${c.join()})`
+
+function button(text, on, act) {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.textContent = text
+  b.setAttribute('aria-pressed', on)
+  b.onclick = act
+  return b
+}
+
+// Called by the app with its own state, or the PC's.
+function show(m) {
+  if (m.t === 'state') { pc = m; drawPc() } else { app = m; drawApp() }
+}
+
+function drawApp() {
+  const paired = app.phase !== 'find'
+  if (paired) target = null
+  $('control').hidden = !paired
+  $('code').hidden = paired || !target
+  $('find').hidden = paired || !!target
+  if (!paired) pc = null
+  $('findProblem').textContent = target ? '' : app.problem
+  $('codeProblem').textContent = app.problem
+  $('pair').disabled = app.busy
+  $('pair').textContent = app.busy ? 'Pairing' : 'Pair'
+  const key = JSON.stringify(app.found)
+  if ($('pcs').dataset.key !== key) {
+    $('pcs').dataset.key = key
+    $('pcs').replaceChildren(...app.found.map(p => {
+      const li = document.createElement('li'), b = button(p.name, false, () => choose(p)), a = document.createElement('span')
+      b.removeAttribute('aria-pressed')
+      a.className = 'muted'
+      a.textContent = p.host
+      b.append(a)
+      li.append(b)
+      return li
+    }))
+  }
+  $('looking').textContent = app.found.length ? 'Choose your PC' : 'Looking for PCs on this Wi-Fi'
+  $('pc').textContent = app.pc
+  $('version').textContent = app.version
+  $('share').checked = app.sharing
+  $('mic').checked = app.mic
+  $('needSong').hidden = !app.sharing || app.songAccess
+  $('needMic').hidden = !app.sharing || !app.mic || app.micAccess
+  drawStatus()
+}
+
+function drawStatus() {
+  const on = app.phase === 'connected'
+  const bad = on ? pc && !pc.ok : !!app.problem
+  $('status').textContent = on ? (pc && pc.output) || 'Connected' : app.problem || 'Connecting'
+  $('status').className = bad ? 'warn' : 'muted'
+  $('status').style.whiteSpace = bad ? 'normal' : ''
+  $('dark').hidden = !on
+  for (const e of document.querySelectorAll('#control button, #control input')) {
+    if (!e.closest('footer') && !e.closest('.need')) e.disabled = !on
+  }
+}
+
+const SLIDERS = { brightness: 'brightness', beat: 'beat', speed: 'speed' }
+const held = {}
+for (const id in SLIDERS) {
+  const s = $(id)
+  let timer = 0
+  s.oninput = () => {
+    held[id] = Date.now()
+    paint(id, s.value)
+    if (!timer) timer = setTimeout(() => { timer = 0; held[id] = Date.now(); set({ [id]: s.value / 100 }) }, 60)
+  }
+}
+function paint(id, v) {
+  $(id).value = v
+  $(id).style.setProperty('--v', v + '%')
+  $(id + 'V').textContent = Math.round(v) + '%'
+}
+
+function rebuild(box, key, make) {
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  box.replaceChildren(...make())
+}
+
+function drawPc() {
+  if (!app.phase || app.phase === 'find') return
+  $('pc').textContent = pc.name
+  drawStatus()
+  $('dark').setAttribute('aria-pressed', pc.blackout)
+  $('dark').textContent = pc.blackout ? 'Turn on' : 'Blackout'
+  for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.v === pc.mode)
+  $('auto').hidden = pc.mode !== 'Auto'
+  $('colour').hidden = pc.mode === 'Auto'
+  for (const id in SLIDERS) if (Date.now() - (held[id] || 0) > 700) paint(id, pc[SLIDERS[id]] * 100)
+
+  rebuild($('effects'), pc.effect, () => Object.keys(EFFECTS).map(e => button(e, e === pc.effect, () => set({ effect: e }))))
+  $('hint').textContent = EFFECTS[pc.effect] + (pc.effect === 'Smart' && pc.now ? '. Now: ' + pc.now : '')
+  const s = pc.song
+  $('title').textContent = s ? s.title : 'Nothing playing'
+  $('artist').textContent = s ? s.artist : 'Play a song on the PC, or turn on Music on this phone below.'
+  $('artist').style.whiteSpace = s ? '' : 'normal'
+  $('player').textContent = s ? s.player + (s.playing ? '' : ', paused') : ''
+  $('dots').hidden = !s
+  rebuild($('dots'), JSON.stringify(s && s.colours), () => (s ? s.colours : []).map(c => {
+    const i = document.createElement('i')
+    i.style.background = css(c)
+    return i
+  }))
+  if (light !== null && light >= pc.lights.length) light = null
+  rebuild($('lights'), light + JSON.stringify(pc.lights.map(l => l.name)), () => [
+    button('All lights', light === null, () => { light = null; drawPc(); drawPad() }),
+    ...pc.lights.map((l, i) => button(l.name, light === i, () => { light = i; drawPc(); drawPad() }))
+  ])
+  if (pc.mode !== 'Auto' && !padHeld) drawPad()
+}
+
+// The lights, as beams. Each frame moves a little towards the newest state.
+let looks = []
+function frame() {
+  requestAnimationFrame(frame)
+  if ($('control').hidden || !pc) return
+  const c = $('stage'), g = fit(c), w = c.clientWidth, h = c.clientHeight, n = pc.lights.length
+  g.clearRect(0, 0, w, h)
+  const lit = app.phase === 'connected'
+  looks.length = n
+  const slot = w / Math.max(n, 1), wide = Math.min(slot * .85, 110), floor = h - 16, top = 22
+  g.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < n; i++) {
+    const want = lit ? pc.lights[i].look : [0, 0, 0], l = looks[i] || [0, 0, 0]
+    looks[i] = l.map((v, k) => v + (want[k] - v) * .28)
+    const col = a => `rgba(${looks[i].map(Math.round).join()},${a})`, x = slot * (i + .5)
+    const beam = g.createLinearGradient(0, top, 0, floor)
+    beam.addColorStop(0, col(.13)); beam.addColorStop(.5, col(.055)); beam.addColorStop(1, col(.025))
+    g.fillStyle = beam
+    for (let k = 1; k > .1; k -= .07) {
+      g.beginPath(); g.moveTo(x - 4, top); g.lineTo(x + 4, top); g.lineTo(x + wide * k, floor); g.lineTo(x - wide * k, floor); g.fill()
+    }
+    g.save(); g.translate(x, floor); g.scale(1, .13)
+    const pool = g.createRadialGradient(0, 0, 0, 0, 0, wide * 1.15)
+    pool.addColorStop(0, col(.8)); pool.addColorStop(1, col(0))
+    g.fillStyle = pool; g.beginPath(); g.arc(0, 0, wide * 1.15, 0, 7); g.fill(); g.restore()
+  }
+  g.globalCompositeOperation = 'source-over'
+  const r = Math.max(5, Math.min(9, slot * .12))
+  for (let i = 0; i < n; i++) {
+    const x = slot * (i + .5)
+    g.fillStyle = '#2b2b32'; g.fillRect(x - .5, 0, 1, top); g.beginPath(); g.arc(x, top, r + 3, 0, 7); g.fill()
+    g.fillStyle = css(looks[i].map(Math.round)); g.beginPath(); g.arc(x, top, r, 0, 7); g.fill()
+  }
+}
+function fit(c) {
+  const d = devicePixelRatio || 1, w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d)
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
+  const g = c.getContext('2d')
+  g.setTransform(d, 0, 0, d, 0, 0)
+  return g
+}
+requestAnimationFrame(frame)
+
+// Hue across, paler downwards.
+let padHeld = false, padTimer = 0, padColour = null
+function hue(h, s) { return [5, 3, 1].map(n => { const k = (n + h * 6) % 6; return Math.round(255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))) }) }
+function drawPad(at) {
+  const c = $('pad')
+  if (!c.clientWidth || !pc) return
+  const g = fit(c), w = c.clientWidth, h = c.clientHeight, x = g.createLinearGradient(0, 0, w, 0), y = g.createLinearGradient(0, 0, 0, h)
+  for (let i = 0; i <= 12; i++) x.addColorStop(i / 12, css(hue(i / 12, 1)))
+  g.fillStyle = x; g.fillRect(0, 0, w, h)
+  y.addColorStop(0, 'rgba(255,255,255,0)'); y.addColorStop(1, '#fff')
+  g.fillStyle = y; g.fillRect(0, 0, w, h)
+  const col = at || (pc.lights[light || 0] || { colour: [255, 255, 255] }).colour
+  const max = Math.max(...col), min = Math.min(...col), d = max - min
+  const u = !d ? 0 : max === col[0] ? ((col[1] - col[2]) / d + 6) % 6 : max === col[1] ? (col[2] - col[0]) / d + 2 : (col[0] - col[1]) / d + 4
+  const px = Math.min(w - 14, Math.max(14, u / 6 * w)), py = Math.min(h - 14, Math.max(14, (1 - (max ? d / max : 0)) * h))
+  g.beginPath(); g.arc(px, py, 12, 0, 7); g.fillStyle = css(col); g.fill(); g.lineWidth = 3; g.strokeStyle = '#0d0d10'; g.stroke()
+}
+function colour(c) { set({ colour: c, ...(light === null ? {} : { light }) }) }
+function pick(e) {
+  const r = $('pad').getBoundingClientRect(), u = Math.min(.9999, Math.max(0, (e.clientX - r.left) / r.width)), v = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+  padColour = hue(u, 1 - v)
+  drawPad(padColour)
+  if (!padTimer) padTimer = setTimeout(() => { padTimer = 0; colour(padColour) }, 60)
+}
+$('pad').onpointerdown = e => { if (app.phase !== 'connected') return; padHeld = true; $('pad').setPointerCapture(e.pointerId); pick(e) }
+$('pad').onpointermove = e => { if (padHeld) pick(e) }
+$('pad').onpointerup = $('pad').onpointercancel = () => setTimeout(() => { padHeld = false }, 400)
+$('swatches').append(...Object.entries(SWATCHES).map(([name, c]) => {
+  const b = button('', false, () => { colour(c); drawPad(c) })
+  b.removeAttribute('aria-pressed')
+  b.ariaLabel = name
+  b.style.background = css(c)
+  return b
+}))
+
+function choose(p) {
+  target = p
+  $('digits').value = ''
+  $('codeAbout').textContent = `On ${p.name || p.host}, open Phone in SongLight and press Pair a phone.`
+  app.problem = ''
+  drawApp()
+  $('digits').focus()
+}
+$('showAddress').onclick = () => { $('address').hidden = false; $('showAddress').hidden = true; $('host').focus() }
+$('address').onsubmit = e => { e.preventDefault(); const host = $('host').value.trim(); if (host) choose({ host, port: 47811 }) }
+$('digits').oninput = () => { $('digits').value = $('digits').value.replace(/\D/g, '').slice(0, 6); if ($('digits').value.length === 6) pair() }
+$('code').onsubmit = e => { e.preventDefault(); pair() }
+function pair() {
+  if (app.busy) return
+  if ($('digits').value.length < 6) { $('codeProblem').textContent = 'Type all six digits.'; return }
+  $('digits').blur()
+  ask({ do: 'pair', host: target.host, port: target.port, code: $('digits').value })
+}
+$('back').onclick = () => { target = null; app.problem = ''; drawApp() }
+$('dark').onclick = () => set({ blackout: !pc.blackout })
+for (const b of $('modes').children) b.onclick = () => set({ mode: b.dataset.v })
+$('share').onchange = e => ask({ do: 'share', on: e.target.checked })
+$('mic').onchange = e => ask({ do: 'mic', on: e.target.checked })
+$('songAccess').onclick = () => ask({ do: 'songAccess' })
+$('appSettings').onclick = $('micSettings').onclick = () => ask({ do: 'appSettings' })
+$('forget').onclick = () => {
+  if (Date.now() - sure < 4000) { sure = 0; $('forget').textContent = 'Disconnect from this PC'; ask({ do: 'forget' }); return }
+  sure = Date.now()
+  $('forget').textContent = "Press again. You'll need a new code"
+  setTimeout(() => { if (sure) { sure = 0; $('forget').textContent = 'Disconnect from this PC' } }, 4000)
+}
+addEventListener('resize', () => drawPad())
+</script>
+</body>
+</html>
