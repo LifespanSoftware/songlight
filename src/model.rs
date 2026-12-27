@@ -195,8 +195,58 @@ pub struct Config {
     pub updates: Updates,
     pub phones: crate::remote::Phones,
     pub dj: crate::dj::Settings,
+    /// What the Home page shows, from top to bottom.
+    #[serde(deserialize_with = "known_parts")]
+    pub home: Vec<Part>,
+    /// Guards the Settings page.
+    pub lock: crate::guard::Lock,
     /// Colours the user chose for particular songs.
     pub songs: BTreeMap<String, Vec<Rgb>>,
+}
+
+/// Something the Home page can show.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Part {
+    Stage,
+    Music,
+    Brightness,
+    Effects,
+    Shows,
+    Colours,
+    Dj,
+}
+
+impl Part {
+    pub const ALL: [Part; 7] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj];
+    pub fn usual() -> Vec<Part> {
+        vec![Part::Stage, Part::Music, Part::Brightness, Part::Effects]
+    }
+    pub fn label(self) -> &'static str {
+        ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ"][self as usize]
+    }
+    pub fn about(self) -> &'static str {
+        [
+            "A picture of what each light is doing",
+            "The song, its colours, and play and skip",
+            "How bright every light is",
+            "Smart, Flow, Wave and the rest",
+            "Disco, Ocean, Fireworks and the rest",
+            "Turn every light one colour",
+            "Start, skip and stop your own mix",
+        ][self as usize]
+    }
+}
+
+/// Leaves out parts this version doesn't have, and repeats.
+fn known_parts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Part>, D::Error> {
+    let mut parts: Vec<Part> = vec![];
+    for v in Vec::<serde_json::Value>::deserialize(d)? {
+        match serde_json::from_value(v) {
+            Ok(p) if !parts.contains(&p) => parts.push(p),
+            _ => {}
+        }
+    }
+    Ok(parts)
 }
 
 fn yes() -> bool {
@@ -219,6 +269,8 @@ impl Default for Config {
             updates: Updates::Auto,
             phones: Default::default(),
             dj: Default::default(),
+            home: Part::usual(),
+            lock: Default::default(),
             songs: BTreeMap::new(),
         }
     }
@@ -321,5 +373,13 @@ mod tests {
             assert_eq!(cfg.lights.len(), 512 / ch.len());
             assert!((0..cfg.lights.len()).all(|i| cfg.address_problem(i).is_none()));
         }
+    }
+
+    #[test]
+    fn home_keeps_its_order_and_skips_what_it_does_not_know() {
+        let c: Config = serde_json::from_str(r#"{"home":["Dj","Stage","SomethingNewer","Dj"]}"#).unwrap();
+        assert_eq!(c.home, [Part::Dj, Part::Stage]);
+        assert_eq!(serde_json::from_str::<Config>("{}").unwrap().home, Part::usual());
+        assert_eq!(serde_json::from_str::<Config>(r#"{"home":[]}"#).unwrap().home, []);
     }
 }

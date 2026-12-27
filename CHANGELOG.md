@@ -13,6 +13,12 @@ the next day's if that one is already out.
 - The lights follow the mix exactly, and build up in the bars before a drop.
 - Play, pause and skip on Show, for Spotify, your own mix or any other player on this PC.
 - Spotify playlists: DJ can fill a new private playlist in your Spotify account with songs for the style you choose. It needs Spotify Premium and a short, one-time setup.
+- Home: a page you arrange yourself. Press Customise to choose its parts, such as your lights, the song, effects, light shows, colours and DJ, and put them in any order.
+- A lock for Settings, with a PIN or Windows Hello, so nobody changes your lights or connection by accident.
+
+### Changed
+
+- Lights and Connection are now in Settings, and SongLight opens on Home.
 
 ### Try it
 
@@ -24,6 +30,9 @@ the next day's if that one is already out.
 - Play a song in Spotify and press Pause, Play, Next and Back on Show: Spotify does each one.
 - On DJ, open Set up Spotify, follow the steps, then press Make playlist and agree in your browser: a private playlist called SongLight Clubbing appears in Spotify.
 - Press Start the mix while Spotify is playing: the button is greyed out and asks you to pause Spotify first.
+- On Home, press Customise, add DJ, move it to the top and press Done: it shows first, and is still there after closing and opening SongLight.
+- In Settings, open Lock, save a PIN and press Lock now: Settings asks for it, a wrong PIN is refused, and the right one opens it.
+- Turn off the PIN and press Turn on Windows Hello: Windows checks it's you, and asks again after Lock now.
 
 ## [0.1.2] - 2026-12-28
 

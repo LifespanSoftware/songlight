@@ -707,17 +707,13 @@ pub mod tests {
         wait("listening", &|d| d.progress() == (3, 3));
         assert_eq!(lock(&shared.dj).ready(), 2);
         lock(&shared.dj).asks.push(Ask::Start);
-        // A computer without speakers can go no further.
-        std::thread::sleep(Duration::from_millis(500));
-        if lock(&shared.dj).problem.is_empty() {
-            wait("the first song", &|d| d.now.is_some() && d.until_blend().is_some());
-            let first = lock(&shared.dj).now;
-            let (m, a) = shared.now();
-            assert!(["First", "Second"].contains(&m.track.unwrap().title.as_str()));
-            assert!(a.bpm.is_some_and(|b| (125.0..129.0).contains(&b)));
-            lock(&shared.dj).asks.push(Ask::Skip);
-            wait("the blend", &|d| d.now.is_some() && d.now != first);
-        }
+        wait("the first song", &|d| d.now.is_some() && d.until_blend().is_some());
+        let first = lock(&shared.dj).now;
+        let (m, a) = shared.now();
+        assert!(["First", "Second"].contains(&m.track.unwrap().title.as_str()));
+        assert!(a.bpm.is_some_and(|b| (125.0..129.0).contains(&b)));
+        lock(&shared.dj).asks.push(Ask::Skip);
+        wait("the blend", &|d| d.now.is_some() && d.now != first);
         lock(&shared.dj).asks.push(Ask::Stop);
         wait("the end", &|d| d.now.is_none() && !d.on);
         shared.stop.store(true, std::sync::atomic::Ordering::Relaxed);

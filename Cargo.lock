@@ -2345,6 +2345,7 @@ dependencies = [
  "sha2",
  "symphonia",
  "windows",
+ "windows-future",
  "winresource",
 ]
 

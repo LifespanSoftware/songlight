@@ -51,7 +51,7 @@ impl App {
                 }
             }
             #[cfg(not(windows))]
-            ui.add(TextEdit::singleline(&mut cfg.dj.folder).hint_text("Music folder").desired_width(400.0));
+            ui.add(TextEdit::singleline(&mut cfg.dj.folder).background_color(CONTROL).hint_text("Music folder").desired_width(400.0));
         });
         if cfg.dj.folder.is_empty() {
             ui.add_space(4.0);
@@ -60,6 +60,41 @@ impl App {
         }
         ui.add_space(10.0);
 
+        self.dj_controls(ui, cfg);
+        let all = lock(&self.shared.dj).songs.len();
+        CollapsingHeader::new(format!("Songs ({all})")).id_salt("dj songs").show(ui, |ui| {
+            if ui.button("Look again").on_hover_text("Finds songs added since. Stops the mix").clicked() {
+                lock(&self.shared.dj).asks.push(Ask::Look);
+            }
+            ui.add_space(4.0);
+            let d = lock(&self.shared.dj);
+            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show_rows(ui, 22.0, d.songs.len(), |ui, rows| {
+                for (i, s) in d.songs[rows.clone()].iter().enumerate().map(|(k, s)| (k + rows.start, s)) {
+                    ui.horizontal(|ui| {
+                        ui.set_height(22.0);
+                        let w = ui.available_width();
+                        let name = if s.artist.is_empty() { s.title.clone() } else { format!("{}, {}", s.title, s.artist) };
+                        let now = d.now == Some(i);
+                        let colour = if now || matches!(s.state, Listened::Ready(_)) { TEXT } else { MUTED };
+                        ui.allocate_ui_with_layout(vec2(w * 0.55, 22.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.set_min_width(w * 0.55);
+                            ui.add(Label::new(RichText::new(name).color(colour)).truncate());
+                        });
+                        let about = match &s.state {
+                            _ if now => "Playing".into(),
+                            Listened::NotYet => "Not listened to yet".into(),
+                            Listened::No(why) => format!("Left out: it {why}"),
+                            Listened::Ready(f) => format!("{:.0} BPM, {}{}", f.bpm, f.key_name(), if f.steady { "" } else { ", changes speed" }),
+                        };
+                        ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
+                    });
+                }
+            });
+        });
+    }
+
+    /// The buttons, how it's going, and what's on. Also on Home.
+    pub fn dj_controls(&mut self, ui: &mut Ui, cfg: &mut Config) {
         let (paused, playing, on, problem, (heard, all), ready) = {
             let d = lock(&self.shared.dj);
             (d.paused, d.now, d.on, d.problem.clone(), d.progress(), d.ready())
@@ -117,36 +152,6 @@ impl App {
         }
         ui.add_space(12.0);
         self.now_and_next(ui);
-
-        CollapsingHeader::new(format!("Songs ({all})")).id_salt("dj songs").show(ui, |ui| {
-            if ui.button("Look again").on_hover_text("Finds songs added since. Stops the mix").clicked() {
-                ask(Ask::Look);
-            }
-            ui.add_space(4.0);
-            let d = lock(&self.shared.dj);
-            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show_rows(ui, 22.0, d.songs.len(), |ui, rows| {
-                for (i, s) in d.songs[rows.clone()].iter().enumerate().map(|(k, s)| (k + rows.start, s)) {
-                    ui.horizontal(|ui| {
-                        ui.set_height(22.0);
-                        let w = ui.available_width();
-                        let name = if s.artist.is_empty() { s.title.clone() } else { format!("{}, {}", s.title, s.artist) };
-                        let now = d.now == Some(i);
-                        let colour = if now || matches!(s.state, Listened::Ready(_)) { TEXT } else { MUTED };
-                        ui.allocate_ui_with_layout(vec2(w * 0.55, 22.0), Layout::left_to_right(Align::Center), |ui| {
-                            ui.set_min_width(w * 0.55);
-                            ui.add(Label::new(RichText::new(name).color(colour)).truncate());
-                        });
-                        let about = match &s.state {
-                            _ if now => "Playing".into(),
-                            Listened::NotYet => "Not listened to yet".into(),
-                            Listened::No(why) => format!("Left out: it {why}"),
-                            Listened::Ready(f) => format!("{:.0} BPM, {}{}", f.bpm, f.key_name(), if f.steady { "" } else { ", changes speed" }),
-                        };
-                        ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
-                    });
-                }
-            });
-        });
     }
 
     fn now_and_next(&self, ui: &mut Ui) {
@@ -212,7 +217,7 @@ impl App {
             ui.label("3. Tick Web API, agree to Spotify's terms, and save.");
             ui.horizontal(|ui| {
                 ui.label("4. Copy the Client ID here:");
-                ui.add(TextEdit::singleline(&mut s.client_id).desired_width(290.0));
+                ui.add(TextEdit::singleline(&mut s.client_id).background_color(CONTROL).desired_width(290.0));
             });
             if !s.client_id.trim().is_empty() && !spotify::valid_id(&s.client_id) {
                 ui.label(RichText::new("A client ID has 32 letters and numbers").color(WARN));
@@ -236,7 +241,7 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new("Include artists").color(MUTED));
-            ui.add(TextEdit::singleline(&mut s.artists).hint_text("Optional, with commas between").desired_width(360.0));
+            ui.add(TextEdit::singleline(&mut s.artists).background_color(CONTROL).hint_text("Optional, with commas between").desired_width(360.0));
         });
         ui.add_space(8.0);
         let (phase, busy, open) = {

@@ -1,4 +1,6 @@
 mod dj;
+mod home;
+mod settings;
 mod setup;
 
 use eframe::egui::{self, *};
@@ -21,11 +23,11 @@ const WARN: Color32 = Color32::from_rgb(255, 168, 92);
 
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
+    Home,
     Show,
     Dj,
-    Lights,
-    Connection,
     Phone,
+    Settings,
     About,
 }
 
@@ -40,6 +42,10 @@ pub struct App {
     open_channels: Option<usize>,
     pair_when_ready: bool,
     setup: Option<setup::Setup>,
+    tab: settings::Tab,
+    gate: settings::Gate,
+    /// Choosing what Home shows.
+    arranging: bool,
 }
 
 impl App {
@@ -49,7 +55,10 @@ impl App {
         App {
             setup: (!saved.set_up).then(|| setup::Setup::new(&saved)),
             shared,
-            page: Page::Show,
+            page: Page::Home,
+            tab: settings::Tab::Lights,
+            gate: Default::default(),
+            arranging: false,
             saved,
             save_check: Instant::now(),
             save_problem: None,
@@ -118,8 +127,8 @@ impl App {
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
             Page::Show => self.show_page(ui, cfg, live, music, audio),
             Page::Dj => page(ui, |ui| self.dj_page(ui, cfg)),
-            Page::Lights => page(ui, |ui| self.lights_page(ui, cfg)),
-            Page::Connection => page(ui, |ui| self.connection_page(ui, cfg, live, music)),
+            Page::Home => page(ui, |ui| self.home_page(ui, cfg, live, music, audio)),
+            Page::Settings => page(ui, |ui| self.settings_page(ui, cfg, live, music)),
             Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
             Page::About => page(ui, |ui| self.about_page(ui, cfg)),
         });
@@ -127,7 +136,7 @@ impl App {
 
     fn bar(&mut self, ui: &mut Ui, live: &Live) {
         ui.horizontal(|ui| {
-            for (p, name) in [(Page::Show, "Show"), (Page::Dj, "DJ"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
+            for (p, name) in [(Page::Home, "Home"), (Page::Show, "Show"), (Page::Dj, "DJ"), (Page::Phone, "Phone"), (Page::Settings, "Settings"), (Page::About, "About")] {
                 if choice(ui, self.page == p, name).clicked() {
                     self.page = p;
                 }
@@ -161,7 +170,7 @@ impl App {
                 let (text, colour) = self.save_problem.clone().map_or((text, colour), |p| (p, WARN));
                 let l = Label::new(RichText::new(text).color(colour)).truncate().sense(Sense::click());
                 if ui.add(l).on_hover_text("Open Connection").clicked() {
-                    self.page = Page::Connection;
+                    (self.page, self.tab) = (Page::Settings, settings::Tab::Connection);
                 }
             });
         });
@@ -206,7 +215,7 @@ impl App {
         p.rect_filled(rect, 0.0, ROOM);
         let n = cfg.lights.len();
         if n == 0 {
-            p.text(rect.center(), Align2::CENTER_CENTER, "Add your first light on the Lights page", FontId::proportional(18.0), MUTED);
+            p.text(rect.center(), Align2::CENTER_CENTER, "Add your first light in Settings", FontId::proportional(18.0), MUTED);
             return;
         }
         let slot = rect.width() / n as f32;
@@ -250,42 +259,13 @@ impl App {
         ui.columns(2, |col| {
             self.song(&mut col[0], cfg, music);
             let ui = &mut col[1];
-            ui.horizontal_wrapped(|ui| {
-                for e in Effect::ALL {
-                    if choice(ui, cfg.effect == e, e.label()).on_hover_text(e.hint()).clicked() {
-                        cfg.effect = e;
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            let now = match (cfg.effect, live.effect) {
-                (Effect::Smart, Some(e)) => format!("{}. Now: {}", Effect::Smart.hint(), e.label()),
-                (e, _) => e.hint().to_string(),
-            };
-            ui.label(RichText::new(now).color(MUTED));
+            effects(ui, cfg, live);
             ui.add_space(14.0);
             slider(ui, "Beat strength", &mut cfg.beat_strength);
             ui.add_space(6.0);
             slider(ui, "Speed", &mut cfg.speed);
             ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(120.0, 6.0), Sense::hover());
-                ui.painter().rect_filled(r, 3.0, CONTROL);
-                let mut lit = r;
-                lit.set_width(r.width() * audio.level.clamp(0.0, 1.0));
-                ui.painter().rect_filled(lit, 3.0, TEXT);
-                ui.add_space(6.0);
-                let (t, c) = if !audio.problem.is_empty() && !audio.working {
-                    (audio.problem.clone(), WARN)
-                } else if let Some(b) = audio.bpm {
-                    (format!("About {b:.0} BPM"), MUTED)
-                } else if audio.level > 0.02 {
-                    ("Listening for the beat".into(), MUTED)
-                } else {
-                    ("No sound to follow".into(), MUTED)
-                };
-                ui.add(Label::new(RichText::new(t).color(c)).truncate());
-            });
+            sound_meter(ui, audio);
         });
     }
 
@@ -429,20 +409,9 @@ impl App {
             ui.add_space(24.0);
             ui.vertical(|ui| {
                 ui.set_max_width(430.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    for (name, c) in SWATCHES {
-                        let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
-                        ui.painter().rect_filled(r, 6.0, Color32::from_rgb(c[0], c[1], c[2]));
-                        if current == *c || resp.has_focus() {
-                            ui.painter().rect_stroke(r.expand(2.0), 8.0, Stroke::new(2.0, TEXT), StrokeKind::Outside);
-                        }
-                        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, *name));
-                        if resp.on_hover_text(*name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                            new = *c;
-                        }
-                    }
-                });
+                if let Some(c) = swatches(ui, Some(current)) {
+                    new = c;
+                }
             });
         });
         if new != current {
@@ -974,8 +943,65 @@ fn choice(ui: &mut Ui, on: bool, text: &str) -> Response {
     r
 }
 
+/// Every automatic effect, and what the chosen one does.
+fn effects(ui: &mut Ui, cfg: &mut Config, live: &Live) {
+    ui.horizontal_wrapped(|ui| {
+        for e in Effect::ALL {
+            if choice(ui, cfg.effect == e, e.label()).on_hover_text(e.hint()).clicked() {
+                cfg.effect = e;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    let now = match (cfg.effect, live.effect) {
+        (Effect::Smart, Some(e)) => format!("{}. Now: {}", Effect::Smart.hint(), e.label()),
+        (e, _) => e.hint().to_string(),
+    };
+    ui.label(RichText::new(now).color(MUTED));
+}
+
+/// How loud the music is, and its speed.
+fn sound_meter(ui: &mut Ui, audio: &AudioState) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(120.0, 6.0), Sense::hover());
+        ui.painter().rect_filled(r, 3.0, CONTROL);
+        let mut lit = r;
+        lit.set_width(r.width() * audio.level.clamp(0.0, 1.0));
+        ui.painter().rect_filled(lit, 3.0, TEXT);
+        ui.add_space(6.0);
+        let (t, c) = if !audio.problem.is_empty() && !audio.working {
+            (audio.problem.clone(), WARN)
+        } else if let Some(b) = audio.bpm {
+            (format!("About {b:.0} BPM"), MUTED)
+        } else if audio.level > 0.02 {
+            ("Listening for the beat".into(), MUTED)
+        } else {
+            ("No sound to follow".into(), MUTED)
+        };
+        ui.add(Label::new(RichText::new(t).color(c)).truncate());
+    });
+}
+
+/// The effects for Home, where picking one also turns Automatic on.
+fn effect_choices(ui: &mut Ui, cfg: &mut Config, live: &Live, audio: &AudioState) {
+    if cfg.mode == Mode::Auto {
+        effects(ui, cfg, live);
+        ui.add_space(8.0);
+        sound_meter(ui, audio);
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for e in Effect::ALL {
+            if choice(ui, false, e.label()).on_hover_text(e.hint()).clicked() {
+                (cfg.mode, cfg.effect) = (Mode::Auto, e);
+            }
+        }
+    });
+}
+
 /// Every ready-made show, each with its colours along the bottom.
-fn show_controls(ui: &mut Ui, cfg: &mut Config) {
+fn show_choices(ui: &mut Ui, cfg: &mut Config) {
+    let on = cfg.mode == Mode::Show;
     for g in shows::Group::ALL {
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(72.0, 34.0), Layout::left_to_right(Align::Center), |ui| {
@@ -984,7 +1010,7 @@ fn show_controls(ui: &mut Ui, cfg: &mut Config) {
             });
             ui.horizontal_wrapped(|ui| {
                 for s in shows::SHOWS.iter().filter(|s| s.group == g) {
-                    let r = choice(ui, cfg.show == s.id, s.name).on_hover_text(s.hint);
+                    let r = choice(ui, on && cfg.show == s.id, s.name).on_hover_text(s.hint);
                     let bar = Rect::from_min_max(pos2(r.rect.left() + 8.0, r.rect.bottom() - 5.0), pos2(r.rect.right() - 8.0, r.rect.bottom() - 2.0));
                     let w = bar.width() / s.colours.len() as f32;
                     for (i, c) in s.colours.iter().enumerate() {
@@ -992,13 +1018,17 @@ fn show_controls(ui: &mut Ui, cfg: &mut Config) {
                         ui.painter().rect_filled(at, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
                     }
                     if r.clicked() {
-                        cfg.show = s.id.into();
+                        (cfg.mode, cfg.show) = (Mode::Show, s.id.into());
                     }
                 }
             });
         });
         ui.add_space(4.0);
     }
+}
+
+fn show_controls(ui: &mut Ui, cfg: &mut Config) {
+    show_choices(ui, cfg);
     ui.add_space(6.0);
     let Some(s) = shows::find(&cfg.show) else { return };
     let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
@@ -1026,6 +1056,26 @@ fn slider(ui: &mut Ui, name: &str, v: &mut f32) {
         }
         ui.label(format!("{:.0}%", *v * 100.0));
     });
+}
+
+/// Ready-made colours. Returns the one just picked.
+fn swatches(ui: &mut Ui, current: Option<Rgb>) -> Option<Rgb> {
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for (name, c) in SWATCHES {
+            let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+            ui.painter().rect_filled(r, 6.0, Color32::from_rgb(c[0], c[1], c[2]));
+            if current == Some(*c) || resp.has_focus() {
+                ui.painter().rect_stroke(r.expand(2.0), 8.0, Stroke::new(2.0, TEXT), StrokeKind::Outside);
+            }
+            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, *name));
+            if resp.on_hover_text(*name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                picked = Some(*c);
+            }
+        }
+    });
+    picked
 }
 
 /// Hue across, strength down: white at the bottom, full colour at the top.

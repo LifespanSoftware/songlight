@@ -19,13 +19,13 @@ playlist in your Spotify account.
 
 CONNECT YOUR LIGHTS
 SongLight guides you the first time it opens. To see the guide again, press
-Set up step by step on Lights. To do it yourself:
-1. Connection page: press Use beside your adapter. For an Art-Net box, press
+Set up step by step in Settings, Lights. To do it yourself, open Settings:
+1. Connection: press Use beside your adapter. For an Art-Net box, press
    Search the network first. If yours isn't listed, choose its type and its USB
    port or address below the list.
    Simple FTDI USB cables: Open DMX USB.   Enttec Pro: DMX USB Pro.
    uDMX adapters are not supported.
-2. Lights page: give each light the same start address and channel layout as
+2. Lights: give each light the same start address and channel layout as
    the light itself. The manual lists the channels.
 3. Press Test to turn one light white. If the colours are wrong, open Channels
    and change the order. If it stays dark, its dimmer or strobe channel may
@@ -37,8 +37,12 @@ CONTROL IT FROM AN ANDROID PHONE
 3. On the same Wi-Fi, choose this PC in the app and type the code shown.
 
 GOOD TO KNOW
+- Press Customise on Home to choose what it shows.
+- To stop accidental changes, open Settings, Lock and set a PIN or use
+  Windows Hello.
 - Change a colour under a song and it is kept for that song.
-- To follow another music app, choose it under Follow on Connection.
+- To follow another music app, choose it under Follow in Settings,
+  Connection.
 - The sound must play through this PC. If Spotify is playing on a phone or
   speaker, the beat cannot be heard.
 - Beat flashes are limited to three a second. Lower Beat strength for a

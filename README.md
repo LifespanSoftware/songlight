@@ -20,6 +20,10 @@ The app isn't code-signed yet, so Chrome or Windows may warn about it or block t
 
 SongLight is new. If your adapter or lights don't behave, please [open an issue](https://github.com/LifespanSoftware/songlight/issues).
 
+## Home and Settings
+
+SongLight opens on **Home**. Press **Customise** to choose what it shows and in what order. Your lights and how they connect are in **Settings**, which you can lock with a PIN or Windows Hello. The lock is there to prevent accidents: anyone signed in to the PC could still delete SongLight's settings file.
+
 ## DJ
 
 On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and press **Start the mix**. SongLight listens to each song once to learn its speed, key and shape, then plays them as one long set with the beats matched and the lights in step. Your files are only read, and nothing about them leaves the PC.

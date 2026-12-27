@@ -3,6 +3,7 @@ pub mod devices;
 pub mod dj;
 pub mod dmx;
 pub mod engine;
+pub mod guard;
 pub mod model;
 pub mod music;
 pub mod palette;

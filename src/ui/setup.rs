@@ -79,7 +79,7 @@ impl App {
             cfg.mode = Mode::Show;
         }
         cfg.set_up = true;
-        self.page = Page::Show;
+        self.page = Page::Home;
         None
     }
 
@@ -129,7 +129,7 @@ impl App {
     }
 
     fn setup_lights(&mut self, ui: &mut Ui, s: &mut Setup, cfg: &mut Config) -> bool {
-        heading(ui, "What lights do you have?", "If your lights aren't all the same, start with one kind and add the rest on the Lights page.");
+        heading(ui, "What lights do you have?", "If your lights aren't all the same, start with one kind and add the rest in Settings, under Lights.");
         let most = 512 / s.channels.len().max(1);
         ui.horizontal(|ui| {
             ui.label("How many lights?");
@@ -175,7 +175,7 @@ impl App {
             }
         });
         if lights.len() > 24 {
-            note(ui, "The Lights page lists the rest.");
+            note(ui, "Settings, under Lights, lists the rest.");
         }
         if !same && cfg.set_up && !cfg.lights.is_empty() {
             ui.add_space(8.0);

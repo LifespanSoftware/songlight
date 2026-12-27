@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 pub struct Speakers {
     /// The speakers changed or went away, so open them again.
     pub lost: Arc<AtomicBool>,
-    #[cfg(windows)]
+    #[cfg(all(windows, not(test)))]
     _stream: cpal::Stream,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 pub fn open(mixer: &Arc<Mutex<Mixer>>) -> Result<Speakers, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let say = |e: cpal::Error| format!("Can't play through this PC's speakers ({e})");
@@ -52,8 +52,8 @@ pub fn open(mixer: &Arc<Mutex<Mixer>>) -> Result<Speakers, String> {
     Ok(Speakers { lost, _stream: stream })
 }
 
-/// Elsewhere the mix runs in time but makes no sound, for trying the window and tests.
-#[cfg(not(windows))]
+/// Elsewhere the mix runs in time but makes no sound, for trying the window. Tests are silent everywhere, because they also run on the owner's PC.
+#[cfg(any(test, not(windows)))]
 pub fn open(mixer: &Arc<Mutex<Mixer>>) -> Result<Speakers, String> {
     let lost = Arc::new(AtomicBool::new(false));
     let (end, mixer) = (Arc::downgrade(&lost), Arc::downgrade(mixer));
