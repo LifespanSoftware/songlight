@@ -52,7 +52,16 @@ pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result
             }
         }
     }
-    let e = |e: windows::core::Error| format!("Could not reach {} ({})", r.who, crate::why(&e));
+    let e = |e: windows::core::Error| {
+        let why = match e.code().0 as u32 & 0xffff {
+            12002 => "it took too long to answer".into(),
+            12007 => "there's nothing with that name".into(),
+            12029 | 12030 => "nothing answered at that address".into(),
+            12175 => "its security certificate isn't trusted by Windows".into(),
+            _ => crate::why(&e),
+        };
+        format!("Could not reach {} ({why})", r.who)
+    };
     let handle = |p: *mut c_void| if p.is_null() { Err(e(windows::core::Error::from_thread())) } else { Ok(Handle(p)) };
 
     let (secure, rest) = match r.url.strip_prefix("https://") {
