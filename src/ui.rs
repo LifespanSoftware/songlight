@@ -1,5 +1,5 @@
 use eframe::egui::{self, *};
-use songlight::model::{preset_name, Config, Effect, Light, Mode, OutputKind, Rgb, Role, PRESETS};
+use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, OutputKind, Rgb, Role, PRESETS};
 use songlight::update::{self, Ask, Phase, Updates};
 use songlight::{dmx, palette, engine::Look, lock, music::MusicState, Live, Shared};
 use std::sync::atomic::Ordering;
@@ -271,7 +271,14 @@ impl App {
             ui.label(RichText::new("Nothing playing").size(20.0));
             ui.add_space(4.0);
             if music.problem.is_empty() {
-                ui.label(RichText::new("Play a song in Spotify on this PC and its colours appear here. Until then the lights hold your Colour setting.").color(MUTED));
+                let from = match &cfg.follow {
+                    Follow::SpotifyFirst => "Spotify or another player".to_string(),
+                    Follow::Playing => "any player".to_string(),
+                    Follow::Only { name, .. } => name.clone(),
+                };
+                ui.label(RichText::new(format!("Play a song in {from} on this PC and its colours appear here. Until then the lights hold your Colour setting.")).color(MUTED));
+                ui.add_space(8.0);
+                follow_picker(ui, cfg, music, 200.0);
             } else {
                 ui.label(RichText::new(&music.problem).color(WARN));
             }
@@ -297,9 +304,10 @@ impl App {
             ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.add(Label::new(RichText::new(&track.title).size(20.0)).truncate());
-                let by = if track.playing { track.artist.clone() } else { format!("{} (paused)", track.artist) };
-                ui.add(Label::new(RichText::new(by).color(MUTED)).truncate());
-                ui.add_space(12.0);
+                ui.add(Label::new(RichText::new(&track.artist).color(MUTED)).truncate());
+                let from = if track.playing { track.player.clone() } else { format!("{}, paused", track.player) };
+                ui.add(Label::new(RichText::new(from).size(13.0).color(MUTED)).truncate());
+                ui.add_space(8.0);
                 let key = track.key();
                 let mut colours = cfg.songs.get(&key).unwrap_or(&track.palette).clone();
                 let shown = colours.clone();
@@ -518,17 +526,23 @@ impl App {
         }
 
         ui.add_space(32.0);
-        heading(ui, "Music", "SongLight reads the current song from Windows and hears the beat from this PC's sound. No Spotify sign-in is needed.");
-        let mut any = !cfg.only_spotify;
-        if ui.checkbox(&mut any, "Follow other players when Spotify is closed").changed() {
-            cfg.only_spotify = !any;
-        }
+        heading(ui, "Music", "SongLight reads the current song from Windows and hears the beat from this PC's sound. No sign-in is needed.");
+        ui.horizontal(|ui| {
+            ui.label("Follow");
+            follow_picker(ui, cfg, music, 280.0);
+        });
+        ui.add_space(4.0);
+        let about = match &cfg.follow {
+            Follow::SpotifyFirst => "Uses Spotify when it's open, and any other player when it isn't.".to_string(),
+            Follow::Playing => "Uses whichever app is playing, including videos in a browser.".to_string(),
+            Follow::Only { name, .. } => format!("Ignores every app except {name}."),
+        };
+        ui.label(RichText::new(about).color(MUTED));
         ui.add_space(8.0);
         let found = match &music.track {
-            Some(t) if t.from_spotify => "Spotify found".to_string(),
-            Some(_) => "Following another player".to_string(),
+            Some(t) => format!("Now following {}", t.player),
             None if !music.problem.is_empty() => music.problem.clone(),
-            None => "Open Spotify on this PC and press play".to_string(),
+            None => "Nothing to follow yet. Start a song and it appears here.".to_string(),
         };
         ui.label(RichText::new(found).color(MUTED));
         if !cfg.songs.is_empty() {
@@ -620,6 +634,35 @@ fn about(ui: &mut Ui) {
     ui.hyperlink_to("What's new", concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/CHANGELOG.md"));
     ui.hyperlink_to("Newest version", concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"));
     ui.hyperlink_to("Report a problem", concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"));
+}
+
+/// Lists the general choices, then each player open now.
+fn follow_picker(ui: &mut Ui, cfg: &mut Config, music: &MusicState, width: f32) {
+    let shown = match &cfg.follow {
+        Follow::SpotifyFirst => "Spotify first".to_string(),
+        Follow::Playing => "Whatever is playing".to_string(),
+        Follow::Only { name, .. } => format!("Only {name}"),
+    };
+    ComboBox::from_id_salt("follow").selected_text(shown).width(width).show_ui(ui, |ui| {
+        ui.selectable_value(&mut cfg.follow, Follow::SpotifyFirst, "Spotify first");
+        ui.selectable_value(&mut cfg.follow, Follow::Playing, "Whatever is playing");
+        let mut options: Vec<Follow> = vec![];
+        if let f @ Follow::Only { .. } = &cfg.follow {
+            options.push(f.clone());
+        }
+        for p in &music.players {
+            let f = Follow::Only { id: p.id.clone(), name: p.name.clone() };
+            if !options.contains(&f) {
+                options.push(f);
+            }
+        }
+        for f in options {
+            if let Follow::Only { name, .. } = &f {
+                let text = format!("Only {name}");
+                ui.selectable_value(&mut cfg.follow, f, text);
+            }
+        }
+    });
 }
 
 fn channel_editor(ui: &mut Ui, i: usize, l: &mut Light) {
@@ -835,7 +878,7 @@ fn style(ctx: &Context) {
         v.window_fill = PANEL;
         v.window_stroke = Stroke::new(1.0, LINE);
         v.extreme_bg_color = Color32::from_rgb(16, 16, 19);
-        v.selection.bg_fill = Color32::from_rgb(150, 148, 144);
+        v.selection.bg_fill = Color32::from_rgb(112, 110, 107);
         v.selection.stroke = Stroke::new(1.0, TEXT);
         v.slider_trailing_fill = true;
         v.hyperlink_color = Color32::from_rgb(138, 190, 255);
@@ -891,7 +934,8 @@ pub fn demo(shared: Arc<Shared>) {
             });
             let pal = palette::from_pixels(img.pixels().map(|p| p.0)).unwrap();
             *lock(&shared.music) = MusicState {
-                track: Some(music::Track { title: title.into(), artist: artist.into(), playing: true, from_spotify: true, palette: pal, cover: Some(Arc::new(img)), cover_id: which as u64 + 1 }),
+                track: Some(music::Track { title: title.into(), artist: artist.into(), playing: true, player: "Spotify".into(), palette: pal, cover: Some(Arc::new(img)), cover_id: which as u64 + 1 }),
+                players: ["Spotify.exe", "Chrome", "vlc.exe"].map(|id| music::Player { id: id.into(), name: music::player_name(id), playing: id == "Spotify.exe", current: false }).to_vec(),
                 problem: String::new(),
             };
             let want = (t * 48000.0) as usize;

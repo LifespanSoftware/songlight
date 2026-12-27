@@ -4,6 +4,17 @@ All notable changes to SongLight are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is one version a
 day at most: every change made on the same day goes under that day's version.
 
+## [0.1.1] - 2026-12-27
+
+### Added
+
+- Choose which music app the lights follow: Spotify first, whatever is playing, or only the one you pick, such as Apple Music, VLC or a browser. Pick it under Follow on Connection. The song panel shows which app it is following.
+
+### Try it
+
+- Play something in another player with Spotify open, then choose Whatever is playing under Follow on Connection: the lights change to that player's colours.
+- Choose Only for one app, then play a song in a different one: the lights ignore it.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

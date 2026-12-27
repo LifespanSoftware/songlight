@@ -1,10 +1,11 @@
 # SongLight
 
-DMX colour control for Windows that follows the song playing in Spotify.
+DMX colour control for Windows that follows the music playing in Spotify and other apps.
 
 ![SongLight in automatic mode](docs/screenshot.png)
 
-- **Automatic mode** takes colours from each song's cover and moves the lights to the beat. No Spotify sign-in or key is needed.
+- **Automatic mode** takes colours from each song's cover and moves the lights to the beat. No sign-in or key is needed.
+- **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
 - **Colour mode** sets all the lights, or one at a time.
 - **Any mix of lights**, from 3 channels up, on one 512-channel DMX universe.
 - **Works with** Open DMX USB, Enttec DMX USB Pro, Art-Net and sACN.
@@ -17,7 +18,7 @@ SongLight is new. If your adapter or lights don't behave, please [open an issue]
 
 ## How it hears the music
 
-The song's title and cover come from Windows' own media controls. The beat comes from the sound the PC is playing, so Spotify has to play through that PC. Nothing is recorded or sent anywhere.
+The song's title and cover come from Windows' own media controls. The beat comes from the sound the PC is playing, so the music has to play through that PC. Nothing is recorded or sent anywhere.
 
 ## Updates
 

@@ -21,6 +21,7 @@ CONNECT YOUR LIGHTS
 
 GOOD TO KNOW
 - Change a colour under a song and it is kept for that song.
+- To follow another music app, choose it under Follow on Connection.
 - The sound must play through this PC. If Spotify is playing on a phone or
   speaker, the beat cannot be heard.
 - Beat flashes are limited to three a second. Lower Beat strength for a

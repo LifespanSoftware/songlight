@@ -106,6 +106,18 @@ impl Effect {
     }
 }
 
+/// Which music player decides the colours.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Follow {
+    /// Spotify when it is open, otherwise whatever is playing.
+    #[default]
+    SpotifyFirst,
+    /// Whichever player is playing now.
+    Playing,
+    /// One player only.
+    Only { id: String, name: String },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum OutputKind {
     Preview,
@@ -142,7 +154,7 @@ pub struct Config {
     pub brightness: f32,
     pub beat_strength: f32,
     pub speed: f32,
-    pub only_spotify: bool,
+    pub follow: Follow,
     pub updates: Updates,
     /// Colours the user chose for particular songs.
     pub songs: BTreeMap<String, Vec<Rgb>>,
@@ -166,7 +178,7 @@ impl Default for Config {
             brightness: 1.0,
             beat_strength: 0.6,
             speed: 0.5,
-            only_spotify: false,
+            follow: Follow::default(),
             updates: Updates::Auto,
             songs: BTreeMap::new(),
         }
