@@ -1,6 +1,7 @@
 //! Keeps CHANGELOG.md and the version number in step. One version a day:
-//! the first change of a day starts a new version, later ones join it.
-use std::{env, fs, process::exit, time::SystemTime};
+//! the first change of a day starts a new version, later ones join it. Once a day's
+//! version is out, changes go into the next day's instead, so none are left behind.
+use std::{env, fs, process::{exit, Command}, time::SystemTime};
 
 const KINDS: [&str; 5] = ["Added", "Changed", "Fixed", "Removed", "Security"];
 const HELP: &str = "Usage:
@@ -76,12 +77,13 @@ fn notes<'a>(log: &'a str, e: &Entry) -> &'a str {
     log[e.start..e.end].split_once('\n').map_or("", |x| x.1).trim()
 }
 
-/// Returns the new changelog and the version it now starts with.
-fn add(log: &str, kind: &str, text: &str, today: &str) -> Result<(String, String), String> {
+/// Returns the new changelog and the version it now starts with. `today` counts days
+/// from 1970, and `released` says whether the newest version is already out.
+fn add(log: &str, kind: &str, text: &str, today: i64, released: bool) -> Result<(String, String), String> {
     let all = entries(log)?;
     let item = format!("- {}\n", text.trim());
     let newest = all.first();
-    if let Some(e) = newest.filter(|e| e.date.as_str() >= today) {
+    if let Some(e) = newest.filter(|e| !released && e.date >= date_from_days(today)) {
         let section = &log[e.start..e.end];
         let heading = format!("### {kind}\n");
         let new = if let Some(i) = section.find(&heading) {
@@ -99,7 +101,9 @@ fn add(log: &str, kind: &str, text: &str, today: &str) -> Result<(String, String
     }
     let version = newest.map_or([0, 1, 0], |e| [e.version[0], e.version[1], e.version[2] + 1]);
     let at = newest.map_or(log.len(), |e| e.start);
-    let section = format!("## [{}] - {today}\n\n### {kind}\n\n{item}\n", show(version));
+    // Today, or the first day without a version.
+    let date = (today..).map(date_from_days).find(|d| newest.is_none_or(|e| *d > e.date)).unwrap();
+    let section = format!("## [{}] - {date}\n\n### {kind}\n\n{item}\n", show(version));
     Ok((format!("{}{section}{}", &log[..at], &log[at..]), show(version)))
 }
 
@@ -116,10 +120,21 @@ fn get_version(text: &str) -> Option<&str> {
     text[start..].split("version = \"").nth(1)?.split('"').next()
 }
 
-/// Today in UTC, without needing a date library.
-fn today() -> String {
-    let days = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) as i64;
-    date_from_days(days)
+/// Today in UTC, in days since 1970.
+fn today() -> i64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) as i64
+}
+
+/// Whether a version is out. Asks GitHub, because a copy of the repository often lacks the newest tags.
+fn is_released(version: &str) -> Result<bool, String> {
+    let git = |args: &[&str]| Command::new("git").args(args).env("GIT_TERMINAL_PROMPT", "0").output().map_err(|e| format!("Could not run git: {e}"));
+    let tag = format!("v{version}");
+    let asked = git(&["ls-remote", "--tags", "origin", &format!("refs/tags/{tag}")])?;
+    if asked.status.success() {
+        return Ok(!asked.stdout.is_empty());
+    }
+    eprintln!("Could not ask GitHub whether {version} is out, so going by the tags here.");
+    Ok(!git(&["tag", "--list", &tag])?.stdout.is_empty())
 }
 
 fn date_from_days(days: i64) -> String {
@@ -146,7 +161,9 @@ fn run() -> Result<(), String> {
     let version = get_version(&toml).ok_or("Cargo.toml has no version")?;
     match args[..] {
         ["add", kind, text] if KINDS.contains(&kind) && !text.trim().is_empty() => {
-            let (new, v) = add(&log, kind, text, &today())?;
+            let newest = entries(&log)?.first().map(|e| show(e.version));
+            let released = newest.map_or(Ok(false), |v| is_released(&v))?;
+            let (new, v) = add(&log, kind, text, today(), released)?;
             let lock = read("Cargo.lock")?;
             let toml = set_version(&toml, &v).ok_or("Cargo.toml has no version")?;
             let lock = set_version(&lock, &v).ok_or("Cargo.lock has no songlight entry")?;
@@ -179,18 +196,36 @@ mod tests {
     use super::*;
     const LOG: &str = "# Changelog\n\n## [0.1.1] - 2026-12-27\n\n### Added\n\n- One.\n\n### Try it\n\n- Try one.\n\n## [0.1.0] - 2026-12-26\n\n### Added\n\n- First.\n";
 
+    const TODAY: i64 = 20_814; // 2026-12-27
+
     #[test]
     fn same_day_joins_and_a_new_day_starts_a_version() {
-        let (a, v) = add(LOG, "Added", "Two.", "2026-12-27").unwrap();
+        let (a, v) = add(LOG, "Added", "Two.", TODAY, false).unwrap();
         assert_eq!(v, "0.1.1");
         assert!(a.contains("- One.\n- Two.\n\n### Try it"), "{a}");
-        let (b, _) = add(&a, "Fixed", "Three.", "2026-12-27").unwrap();
+        let (b, _) = add(&a, "Fixed", "Three.", TODAY, false).unwrap();
         assert!(b.contains("- Two.\n\n### Fixed\n\n- Three.\n\n### Try it"), "{b}");
-        let (c, v) = add(&b, "Changed", "Four.", "2026-12-28").unwrap();
+        let (c, v) = add(&b, "Changed", "Four.", TODAY + 1, false).unwrap();
         assert_eq!(v, "0.1.2");
         assert!(c.contains("# Changelog\n\n## [0.1.2] - 2026-12-28\n\n### Changed\n\n- Four.\n\n## [0.1.1]"), "{c}");
         check(&c, "0.1.2").unwrap();
         assert!(c.ends_with("- First.\n"));
+    }
+
+    #[test]
+    fn changes_after_a_release_wait_for_the_next_day() {
+        let (a, v) = add(LOG, "Fixed", "Late.", TODAY, true).unwrap();
+        assert_eq!(v, "0.1.2");
+        assert!(a.contains("## [0.1.2] - 2026-12-28\n\n### Fixed\n\n- Late.\n\n## [0.1.1]"), "{a}");
+        check(&a, "0.1.2").unwrap();
+        // More changes that evening, and the next day, join it.
+        for day in [TODAY, TODAY + 1] {
+            let (b, v) = add(&a, "Fixed", "Later.", day, false).unwrap();
+            assert_eq!(v, "0.1.2");
+            assert!(b.contains("- Late.\n- Later.\n"), "{b}");
+        }
+        // Released days ago: today's date, not the day after the release.
+        assert!(add(LOG, "Fixed", "New.", TODAY + 5, true).unwrap().0.contains("## [0.1.2] - 2027-01-01"));
     }
 
     #[test]

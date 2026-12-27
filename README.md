@@ -56,7 +56,7 @@ There is one version a day at most. Record each change with:
 cargo run -p release -- add Fixed "What changed, in plain words"
 ```
 
-The first change of a day starts a new version. Later ones join it. Every evening the [release workflow](.github/workflows/release.yml) publishes the newest version if it isn't out yet. See [setting up the runner](docs/RUNNER.md), the [changelog](CHANGELOG.md) and the [roadmap](ROADMAP.md).
+The first change of a day starts a new version. Later ones join it. If that day's version is already out, they start the next day's instead, and it is released then. Every evening the [release workflow](.github/workflows/release.yml) publishes the newest version if it isn't out yet. See [setting up the runner](docs/RUNNER.md), the [changelog](CHANGELOG.md) and the [roadmap](ROADMAP.md).
 
 ## Licence
 

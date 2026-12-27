@@ -2,7 +2,8 @@
 
 All notable changes to SongLight are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is one version a
-day at most: every change made on the same day goes under that day's version.
+day at most: every change made on the same day goes under that day's version, or
+the next day's if that one is already out.
 
 ## [0.1.1] - 2026-12-27
 
