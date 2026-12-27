@@ -31,6 +31,7 @@ pub struct Shared {
     pub remote: Mutex<remote::Remote>,
     pub devices: Mutex<devices::Found>,
     pub dj: Mutex<dj::Dj>,
+    pub tag: Mutex<dj::tag::State>,
     /// Buttons pressed for the music player.
     pub controls: Mutex<Vec<music::Control>>,
     pub spotify: Mutex<spotify::State>,
@@ -64,6 +65,7 @@ impl Shared {
             remote: Default::default(),
             devices: Default::default(),
             dj: Default::default(),
+            tag: Default::default(),
             controls: Default::default(),
             spotify: Default::default(),
             jellyfin: Default::default(),
@@ -88,7 +90,8 @@ impl Shared {
     pub fn dj_view(&self, cfg: &dj::Settings) -> dj::View {
         // Spotify's rules don't allow its music to overlap with anything else.
         let spotify = lock(&self.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
-        lock(&self.dj).view(cfg, spotify)
+        let tag = cfg.tag.on && lock(&self.tag).sound.is_some();
+        lock(&self.dj).view(cfg, spotify, tag)
     }
 
     /// The beat comes from a phone's microphone, which hears the speakers just as people do.

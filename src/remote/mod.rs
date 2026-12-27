@@ -417,6 +417,8 @@ enum Button {
     /// Starts and stops the DJ.
     Start,
     Stop,
+    /// Says the DJ's tag.
+    Say,
 }
 
 #[derive(Deserialize, Default)]
@@ -508,6 +510,7 @@ impl FromPhone {
             Button::Play => s.control(Control::PlayPause),
             Button::Next => s.control(Control::Next),
             Button::Back => s.control(Control::Previous),
+            Button::Say => lock(&s.dj).asks.push(Ask::Say),
             Button::Stop => lock(&s.dj).asks.push(Ask::Stop),
             Button::Start => {
                 let cfg = lock(&s.cfg).dj.clone();

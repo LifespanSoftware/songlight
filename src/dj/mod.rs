@@ -4,6 +4,7 @@ pub mod decode;
 pub mod mix;
 pub mod out;
 pub mod plan;
+pub mod tag;
 
 use crate::audio::AudioState;
 use crate::jellyfin::{self, Fail};
@@ -30,11 +31,12 @@ pub struct Settings {
     pub volume: f32,
     pub spotify: crate::spotify::Settings,
     pub jellyfin: jellyfin::Settings,
+    pub tag: tag::Settings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { from: From::Folder, folder: String::new(), style: Style::default(), volume: 0.8, spotify: Default::default(), jellyfin: Default::default() }
+        Settings { from: From::Folder, folder: String::new(), style: Style::default(), volume: 0.8, spotify: Default::default(), jellyfin: Default::default(), tag: Default::default() }
     }
 }
 
@@ -96,6 +98,8 @@ pub enum Ask {
     Stop,
     /// Look in the folder again.
     Look,
+    /// Say the tag now.
+    Say,
 }
 
 /// Everything the window shows.
@@ -139,10 +143,11 @@ pub struct View {
     /// Title and artist of the next song.
     pub next: Option<(String, String)>,
     pub doing: String,
+    pub can_say: bool,
 }
 
 impl Dj {
-    pub fn view(&self, cfg: &Settings, spotify: bool) -> View {
+    pub fn view(&self, cfg: &Settings, spotify: bool, tag: bool) -> View {
         let ((heard, all), ready) = (self.progress(), self.ready());
         let (about, warn) = if cfg.source().is_empty() {
             ("Choose your music on the PC first, on SongLight's DJ page".into(), false)
@@ -182,6 +187,7 @@ impl Dj {
             warn,
             next: self.next.filter(|n| Some(*n) != self.now).and_then(|i| self.songs.get(i)).map(|s| (s.title.clone(), s.artist.clone())),
             doing,
+            can_say: tag && (self.on || !spotify),
         }
     }
 
@@ -503,12 +509,24 @@ pub fn run(shared: Arc<Shared>) {
                     d.paused = false;
                     lock(&mixer).paused = false;
                 }
+                Ask::Say => {
+                    drop(d);
+                    if shared.dj_view(&cfg).can_say {
+                        lock(&mixer).say();
+                    }
+                }
                 _ => {}
             }
         }
 
-        let (on, busy) = (lock(&shared.dj).on, lock(&mixer).playing().is_some());
-        if !on && !busy {
+        let on = lock(&shared.dj).on;
+        let sound = lock(&shared.tag).sound.clone().filter(|_| cfg.tag.on);
+        let (busy, saying) = {
+            let mut m = lock(&mixer);
+            (m.tag, m.every) = (sound, cfg.tag.every);
+            (m.playing().is_some(), m.is_saying())
+        };
+        if !on && !busy && !saying {
             speakers = None;
         } else if speakers.as_ref().is_none_or(|s| s.lost()) && retry.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
             speakers = None;
@@ -518,7 +536,10 @@ pub fn run(shared: Arc<Shared>) {
                     speakers = Some(s);
                     lock(&shared.dj).problem.clear();
                 }
-                Err(e) => lock(&shared.dj).problem = e,
+                Err(e) => {
+                    lock(&shared.dj).problem = e;
+                    lock(&mixer).unsay();
+                }
             }
         }
 
@@ -612,11 +633,13 @@ pub fn run(shared: Arc<Shared>) {
     std::thread::sleep(Duration::from_millis(200));
 }
 
-/// Shows Windows' own folder chooser. The answer turns up in `Dj::picked`.
+/// Shows Windows' own chooser, for a music folder or the tag's recording. The answer turns up in
+/// `Dj::picked` or `tag::State::picked`.
 #[cfg(windows)]
-pub fn pick_folder(shared: &Arc<Shared>) {
+pub fn pick(shared: &Arc<Shared>, recording: bool) {
     use windows::Win32::System::Com::*;
-    use windows::Win32::UI::Shell::*;
+    use windows::core::w;
+    use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, *};
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let shared = shared.clone();
     // Kept as a number, because window handles can't be sent between threads.
@@ -625,7 +648,11 @@ pub fn pick_folder(shared: &Arc<Shared>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let choose = || -> windows::core::Result<String> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+            let kind = if recording { FOS_FILEMUSTEXIST } else { FOS_PICKFOLDERS };
+            d.SetOptions(d.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
+            if recording {
+                d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sound"), pszSpec: w!("*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg") }])?;
+            }
             d.Show(Some(windows::Win32::Foundation::HWND(owner as *mut _)))?;
             let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let text = name.to_string();
@@ -633,8 +660,12 @@ pub fn pick_folder(shared: &Arc<Shared>) {
             Ok(text?)
         };
         // An error here is nearly always the person pressing Cancel.
-        if let Ok(folder) = choose() {
-            lock(&shared.dj).picked = Some(folder);
+        if let Ok(path) = choose() {
+            if recording {
+                lock(&shared.tag).picked = Some(path);
+            } else {
+                lock(&shared.dj).picked = Some(path);
+            }
         }
         CoUninitialize();
     });
@@ -791,6 +822,45 @@ pub mod tests {
         let out = play(&mut m, 4.0);
         assert!(m.playing().is_none());
         assert!(out.last().unwrap()[0].abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_tag_is_said_on_a_bar_every_other_blend() {
+        let song = Arc::new(made_up(128.0, 0.31, 44100, 110.0));
+        let mut m = Mixer::default();
+        m.tag = Some(Arc::new(Song { rate: 22050, frames: vec![[8000; 2]; 22050 * 2] }));
+        // With no music it is said at once, for trying it out.
+        m.say();
+        let out = play(&mut m, 3.0);
+        let heard = out.iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
+        assert!((1.95..2.05).contains(&heard) && !m.is_saying(), "{heard}");
+
+        m.queue(deck(0, &song), 32, false);
+        let mut said = vec![];
+        for turn in 1..4 {
+            play(&mut m, 4.0);
+            m.queue(deck(turn, &song), 32, false);
+            m.skip();
+            let (mut begun, mut started) = (false, false);
+            for _ in 0..1400 {
+                let was = m.saying_at();
+                let part = play(&mut m, 0.01);
+                assert!(part.iter().all(|f| f[0].abs() <= 1.0));
+                begun |= m.pair().is_some();
+                if was.is_none() && m.saying_at().is_some() {
+                    assert!(begun, "only once a blend is under way");
+                    let beat = m.playing().unwrap().beat().rem_euclid(4.0);
+                    assert!(beat < 0.05, "starts {beat} beats into a bar");
+                    started = true;
+                }
+            }
+            said.push(started);
+        }
+        assert_eq!(said, [true, false, true]);
+        m.say();
+        m.stop();
+        play(&mut m, 4.0);
+        assert!(!m.is_saying(), "stopping ends it");
     }
 
     #[test]

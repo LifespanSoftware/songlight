@@ -22,6 +22,7 @@ the next day's if that one is already out.
 - A lock for Settings, with a PIN or Windows Hello, so nobody changes your lights or connection by accident.
 - Music buttons in the Android app: start and stop the DJ, play, pause and skip, and set its style and volume. They work Spotify and other players on the PC too, or the phone's own player while the lights follow the phone.
 - A timing slider for speakers that play late, such as Bluetooth ones. The lights wait up to a second, so they land on the beat you hear. It's in Settings under Connection, and in the Android app.
+- DJ tag: SongLight says a few words of your choice, such as your DJ name, as one song blends into the next. The music dips under it. Pick a Windows voice or play your own recording, choose how often, and press Say it now on the PC or in the Android app.
 
 ### Changed
 
@@ -60,6 +61,8 @@ the next day's if that one is already out.
 - In the Android app, press Start the mix, then Pause, Play, Next and Stop: the PC does each one, and the app shows what's next.
 - Play a song in Spotify on the PC and press Pause and Next in the Android app: Spotify does each one.
 - With Pulse chosen and a song playing, move Lights wait in the Android app to 0.50 s: the lights fall behind the beat. Put it back to 0.00 s: they match again.
+- On DJ, turn on DJ tag, type your DJ name and press Say it now: a voice says it. Start the mix and press Next song: it's said as the next song comes in, with the music quieter under it.
+- Choose Play my recording and pick a short sound file, then press Say it now: your recording plays.
 
 ## [0.1.1] - 2026-12-27
 

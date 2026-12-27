@@ -62,6 +62,15 @@ pub fn read(path: &Path, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String
 
 /// The same, from anywhere. `kind` is a file ending, such as "mp3".
 pub fn read_from(from: Box<dyn MediaSource>, kind: &str, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String> {
+    let (song, tags) = sound(from, kind, LONGEST, "is longer than 15 minutes", stop)?;
+    if song.frames.len() < 20 * song.rate as usize {
+        return Err("is shorter than 20 seconds".into());
+    }
+    Ok((song, tags))
+}
+
+/// Any sound up to `longest` seconds, or `too_long` as the error.
+pub fn sound(from: Box<dyn MediaSource>, kind: &str, longest: u64, too_long: &str, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String> {
     let mut hint = Hint::new();
     hint.with_extension(kind);
     let odd = |_: Error| "is not a kind of music file SongLight can read".to_string();
@@ -97,13 +106,13 @@ pub fn read_from(from: Box<dyn MediaSource>, kind: &str, stop: &dyn Fn() -> bool
         sound.copy_to_vec_interleaved(&mut part);
         let to = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
         song.frames.extend(part.chunks_exact(channels).map(|c| [to(c[0]), to(c[1.min(channels - 1)])]));
-        if song.frames.len() as u64 > LONGEST * rate as u64 {
-            return Err("is longer than 15 minutes".into());
+        if song.frames.len() as u64 > longest * rate as u64 {
+            return Err(too_long.into());
         }
     }
     read_tags(format.as_mut(), &mut tags);
-    if song.rate == 0 || song.frames.len() < 20 * song.rate as usize {
-        return Err("is shorter than 20 seconds".into());
+    if song.rate == 0 {
+        return Err("has no sound in it".into());
     }
     song.frames.shrink_to_fit();
     Ok((song, tags))

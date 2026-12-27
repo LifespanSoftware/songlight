@@ -131,12 +131,22 @@ pub struct Mixer {
     level: f32,
     stopping: bool,
     pub heard: Option<Heard>,
+    /// The DJ's tag, and how many blends apart it is said.
+    pub tag: Option<Arc<Song>>,
+    pub every: u32,
+    blends: u32,
+    /// Say the tag at the next bar.
+    due: bool,
+    /// The tag being said, and the place in it.
+    saying: Option<(Arc<Song>, f64)>,
+    /// Loudness of the music, which dips under the tag.
+    under: f32,
     finished: Vec<Deck>,
 }
 
 impl Default for Mixer {
     fn default() -> Self {
-        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, finished: Vec::with_capacity(8) }
+        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, tag: None, every: 2, blends: 0, due: false, saying: None, under: 1.0, finished: Vec::with_capacity(8) }
     }
 }
 
@@ -186,6 +196,21 @@ impl Mixer {
         true
     }
 
+    /// Says the tag at the next bar, or now if nothing is playing.
+    pub fn say(&mut self) {
+        self.due = self.tag.is_some() && self.saying.is_none();
+    }
+    pub fn unsay(&mut self) {
+        (self.due, self.saying) = (false, None);
+    }
+    #[cfg(test)]
+    pub fn saying_at(&self) -> Option<f64> {
+        self.saying.as_ref().map(|s| s.1)
+    }
+    pub fn is_saying(&self) -> bool {
+        self.due || self.saying.is_some()
+    }
+
     pub fn stop(&mut self) {
         (self.stopping, self.paused) = (true, false);
     }
@@ -194,11 +219,20 @@ impl Mixer {
     pub fn render(&mut self, out: &mut [[f32; 2]], rate: u32, at: Instant) {
         let rate = rate as f64;
         let soften = 1.0 - (-TAU * 170.0 / rate as f32).exp();
+        let dip = 1.0 / (rate as f32 * 0.09);
         let pace = 1.0 / (rate as f32 * if self.stopping { 0.35 } else { 0.03 });
         self.note(at);
         for frame in out {
             *frame = [0.0; 2];
-            let Some(old) = &mut self.now else { continue };
+            let Some(old) = &mut self.now else {
+                // Trying the tag out with no music.
+                if std::mem::take(&mut self.due) {
+                    self.saying = self.tag.clone().map(|t| (t, 0.0));
+                }
+                *frame = speak(&mut self.saying, rate).map(|v| limit(v * self.volume));
+                continue;
+            };
+            let bar = (old.beat() / 4.0).floor();
             let want = if self.stopping || self.paused { 0.0 } else { self.volume };
             self.level += (want - self.level) * pace;
             if self.paused && self.level < 0.001 {
@@ -216,6 +250,8 @@ impl Mixer {
                         let per_beat = new.facts.bpm * new.speed / (old.facts.bpm * old.speed);
                         new.go_to(b.enter + (old.beat() - b.start) * per_beat);
                         b.begun = true;
+                        self.due |= self.tag.is_some() && self.blends % self.every.max(1) == 0;
+                        self.blends += 1;
                     }
                     let [a, c, a_bass, c_bass] = levels(p, b.speed.is_some());
                     let (x, y) = (old.step(rate, soften, a_bass), new.step(rate, soften, c_bass));
@@ -228,15 +264,22 @@ impl Mixer {
                     (sound, old.over())
                 }
             };
+            if self.due && (finished || (old.beat() / 4.0).floor() > bar) {
+                self.due = false;
+                self.saying = self.tag.clone().map(|t| (t, 0.0));
+            }
             if finished {
                 self.finished.extend(self.now.take());
                 self.now = self.next.take().map(|(d, _)| d);
             }
-            *frame = sound.map(|v| limit(v * self.level));
+            self.under += (if self.saying.is_some() { DIP } else { 1.0 } - self.under) * dip;
+            let tag = speak(&mut self.saying, rate);
+            *frame = [0, 1].map(|c| limit((sound[c] * self.under + tag[c]) * self.level));
             if self.stopping && self.level < 0.002 {
                 self.finished.extend(self.now.take());
                 self.finished.extend(self.next.take().map(|(d, _)| d));
                 self.level = 0.0;
+                (self.due, self.saying) = (false, None);
             }
         }
     }
@@ -252,6 +295,22 @@ impl Mixer {
             }
         });
     }
+}
+
+/// How loud the music is under the tag.
+const DIP: f32 = 0.4;
+
+/// The tag's sound now, and moves on.
+fn speak(saying: &mut Option<(Arc<Song>, f64)>, out_rate: f64) -> [f32; 2] {
+    let Some((song, at)) = saying else { return [0.0; 2] };
+    let (i, t) = (*at as usize, at.fract() as f32);
+    let get = |k: usize| song.frames.get(k).copied().unwrap_or_default().map(|v| v as f32 / 32768.0);
+    let (a, b) = (get(i), get(i + 1));
+    *at += song.rate as f64 / out_rate;
+    if i >= song.frames.len() {
+        *saying = None;
+    }
+    [0, 1].map(|c| (a[c] + (b[c] - a[c]) * t) * 0.8)
 }
 
 /// Rounds off the loudest peaks, so two songs together never crackle.

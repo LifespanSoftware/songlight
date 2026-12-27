@@ -150,6 +150,7 @@ footer a { color: #8abeff; }
     <section id="dj" hidden>
       <h2>DJ</h2>
       <p id="djAbout" role="status"></p>
+      <button id="sayTag" style="margin-top:14px" hidden>Say my DJ tag</button>
       <div id="djSettings">
         <div class="choices even" id="styles" style="margin-top:14px"></div>
         <p class="muted" id="styleHint" style="margin-top:12px"></p>
@@ -359,6 +360,7 @@ function drawMusic(song) {
   if (!dj) return
   $('djAbout').textContent = dj.about
   $('djAbout').className = dj.warn ? 'warn' : 'muted'
+  $('sayTag').hidden = !dj.can_say
   $('djSettings').hidden = !dj.chosen
   rebuild($('styles'), pc.style, () => pc.styles.map(([id, name]) => button(name, id === pc.style, () => set({ style: id }))))
   $('styleHint').textContent = pc.styles.find(s => s[0] === pc.style)[2]
@@ -367,10 +369,10 @@ function drawMusic(song) {
     : 'Bluetooth speakers play a little late. If the lights change before you hear the beat, move this until they match.'
 }
 function press(name) {
-  if (pc.mine && !pc.dj.on && name !== 'Start') ask({ do: 'player', button: name })
+  if (pc.mine && !pc.dj.on && name !== 'Start' && name !== 'Say') ask({ do: 'player', button: name })
   else send({ t: 'press', button: name })
 }
-for (const [id, name] of [['backSong', 'Back'], ['playSong', 'Play'], ['nextSong', 'Next'], ['stopMix', 'Stop'], ['startMix', 'Start']]) $(id).onclick = () => press(name)
+for (const [id, name] of [['backSong', 'Back'], ['playSong', 'Play'], ['nextSong', 'Next'], ['stopMix', 'Stop'], ['startMix', 'Start'], ['sayTag', 'Say']]) $(id).onclick = () => press(name)
 
 // The lights, as beams. Each frame moves a little towards the newest state.
 let looks = []

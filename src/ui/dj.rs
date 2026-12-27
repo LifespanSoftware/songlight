@@ -1,8 +1,6 @@
 //! The DJ page: mixes the person's own music, or fills a Spotify playlist.
 use super::*;
-#[cfg(windows)]
-use songlight::dj;
-use songlight::dj::{plan::Style, Ask, From, Listened};
+use songlight::dj::{self, plan::Style, Ask, From, Listened};
 use songlight::jellyfin;
 use songlight::spotify;
 
@@ -37,6 +35,10 @@ impl App {
         ui.label(RichText::new(cfg.dj.style.hint()).color(MUTED));
         ui.add_space(18.0);
         self.own_music(ui, cfg);
+        if !cfg.dj.source().is_empty() {
+            ui.add_space(26.0);
+            self.dj_tag(ui, cfg);
+        }
         ui.add_space(26.0);
         self.spotify_playlist(ui, cfg);
     }
@@ -100,7 +102,7 @@ impl App {
             {
                 let text = if cfg.dj.folder.is_empty() { "Choose a music folder" } else { "Change folder" };
                 if ui.add(Button::new(text).min_size(vec2(0.0, 34.0))).clicked() {
-                    dj::pick_folder(&self.shared);
+                    dj::pick(&self.shared, false);
                 }
                 if !cfg.dj.folder.is_empty() {
                     ui.add(Label::new(RichText::new(&cfg.dj.folder).color(MUTED)).truncate());
@@ -318,6 +320,75 @@ impl App {
             ui.label(RichText::new(doing).size(13.0).color(MUTED));
         });
         ui.add_space(12.0);
+    }
+
+    fn dj_tag(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        ui.label(RichText::new("DJ tag").size(18.0));
+        ui.add_space(4.0);
+        ui.checkbox(&mut cfg.dj.tag.on, "Say who's playing now and then, as one song blends into the next");
+        if !cfg.dj.tag.on {
+            return;
+        }
+        let ready = self.shared.dj_view(&cfg.dj).can_say;
+        let t = &mut cfg.dj.tag;
+        let (problem, voices) = {
+            let mut s = lock(&self.shared.tag);
+            if let Some(p) = s.picked.take() {
+                t.recording = p;
+            }
+            (s.problem.clone(), s.voices.clone())
+        };
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (r, name) in [(false, "Say these words"), (true, "Play my recording")] {
+                if choice(ui, t.recorded == r, name).clicked() {
+                    t.recorded = r;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        if t.recorded {
+            ui.horizontal(|ui| {
+                #[cfg(windows)]
+                if ui.add(Button::new(if t.recording.is_empty() { "Choose a recording" } else { "Change recording" }).min_size(vec2(0.0, 34.0))).clicked() {
+                    dj::pick(&self.shared, true);
+                }
+                #[cfg(not(windows))]
+                ui.add(TextEdit::singleline(&mut t.recording).background_color(CONTROL).hint_text("Recording").desired_width(400.0));
+                let name = std::path::Path::new(&t.recording).file_name().unwrap_or_default().to_string_lossy();
+                let about = if t.recording.is_empty() { "Up to 20 seconds, such as one made on your phone".into() } else { name };
+                ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut t.words).background_color(CONTROL).char_limit(dj::tag::MOST).hint_text("DJ Sam in the mix").desired_width(360.0).margin(Margin::symmetric(8, 8)));
+                if voices.len() > 1 {
+                    let name = |v: &str| v.replace("Microsoft ", "");
+                    let now = if voices.contains(&t.voice) { name(&t.voice) } else { "Usual voice".into() };
+                    ComboBox::from_id_salt("tag voice").width(150.0).selected_text(now).show_ui(ui, |ui| {
+                        for v in &voices {
+                            ui.selectable_value(&mut t.voice, v.clone(), name(v));
+                        }
+                    });
+                }
+            });
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (n, name) in [(1, "Every song"), (2, "Every 2 songs"), (4, "Every 4 songs")] {
+                if choice(ui, t.every == n, name).clicked() {
+                    t.every = n;
+                }
+            }
+            ui.add_space(12.0);
+            if ui.add_enabled(ready, Button::new("Say it now").min_size(vec2(100.0, 34.0))).clicked() {
+                lock(&self.shared.dj).asks.push(Ask::Say);
+            }
+        });
+        if !problem.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(problem).color(WARN));
+        }
     }
 
     fn spotify_playlist(&mut self, ui: &mut Ui, cfg: &mut Config) {
