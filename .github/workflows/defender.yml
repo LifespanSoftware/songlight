@@ -1,0 +1,70 @@
+name: Defender check
+
+# Temporary: finds what makes Microsoft Defender object to the installer. Runs on
+# GitHub's own machine, never on the owner's PC. Never add pull_request triggers here.
+on:
+  push:
+    branches: [claude/practical-brown-j8uq52]
+    paths: [.github/workflows/defender.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          Get-MpPreference | Select-Object ExclusionPath, DisableRealtimeMonitoring, MAPSReporting, SubmitSamplesConsent, CloudBlockLevel | Format-List
+          # GitHub's machines leave whole drives out of scans.
+          (Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Update-MpSignature
+          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+          if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+          & $mp -ValidateMapsConnection
+          New-Item -ItemType Directory -Force C:\t\dist, C:\t\out | Out-Null
+          $release = 'https://github.com/LifespanSoftware/songlight/releases/download/v0.1.1'
+          curl.exe -sSL -o C:\t\out\released.exe "$release/SongLight-Setup.exe"
+          curl.exe -sSL -o C:\t\p.zip "$release/SongLight-Portable.zip"
+          curl.exe -sSL -A curl/8 -o C:\t\nsis.zip 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+          if ((Get-FileHash C:\t\nsis.zip -Algorithm SHA1).Hash -ne 'db14f8af2ea346b786c6ae19343f61aaf5e09b8e') { throw 'NSIS is not the expected download' }
+          Expand-Archive C:\t\p.zip C:\t\dist; Expand-Archive C:\t\nsis.zip C:\t
+          Copy-Item C:\t\dist\SongLight.exe C:\t\out\app-alone.exe
+          $s = [IO.File]::ReadAllText("$PWD\installer.nsi")
+          $kill = "  nsExec::Exec 'taskkill /IM SongLight.exe'`n  Pop `$0"
+          $s = $s.Replace("`r`n", "`n")
+          if (-not $s.Contains($kill)) { throw 'The installer script has changed' }
+          $nokill = $s.Replace($kill, '  StrCpy $0 1')
+          $variants = @{
+            'rebuilt' = $s
+            'plain-zlib' = $s.Replace('SetCompressor /SOLID lzma', 'SetCompressor zlib')
+            'no-taskkill' = $nokill
+            'no-taskkill-zlib' = $nokill.Replace('SetCompressor /SOLID lzma', 'SetCompressor zlib')
+          }
+          foreach ($v in $variants.Keys) {
+            [IO.File]::WriteAllText("$PWD\v.nsi", $variants[$v])
+            & C:\t\nsis-3.13\makensis.exe /V2 /DVERSION=0.1.1 /DDIST=C:\t\dist v.nsi
+            Move-Item C:\t\dist\SongLight-Setup.exe "C:\t\out\$v.exe"
+          }
+          foreach ($f in Get-ChildItem C:\t\out\*.exe) {
+            # As if a browser had downloaded it.
+            Set-Content -Path $f.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
+            Write-Host "=== $($f.Name)"
+            & $mp -Scan -ScanType 3 -File $f.FullName -DisableRemediation | Out-String | Write-Host
+          }
+          Start-Sleep 20
+          Write-Host '=== everything Defender has recorded'
+          Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) $($_.Resources -join ' ')" }
+          Get-ChildItem C:\t\out | Select-Object Name, Length | Format-Table
+          exit 0
