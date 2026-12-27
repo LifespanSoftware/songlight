@@ -32,9 +32,9 @@ shot() {
 }
 fail() { echo "FAIL  $1"; shot fail; tail -5 out/pc.log; adb logcat -d -s AndroidRuntime:E chromium:E | tail -30
   adb exec-out cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1; }
-# Presses whatever has this text on screen.
+# Presses whatever has this text, scrolling down and then up to find it.
 tap() {
-  for _ in $(seq 15); do
+  for try in $(seq 22); do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
     at=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
 import html, re, sys
@@ -45,6 +45,8 @@ for n in re.findall(r"<node[^>]*>", sys.stdin.read()):
         a, b, c, e = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n).groups())
         if c > a and e > b: print((a + c) // 2, (b + e) // 2); break' "$1")
     if [ -n "$at" ]; then adb shell input tap $at; sleep 1; return; fi
+    if [ "$try" -gt 11 ]; then adb shell input swipe 1060 900 1060 1700 400
+    elif [ "$try" -gt 4 ]; then adb shell input swipe 1060 1700 1060 1100 400; fi
     sleep 1
   done
   fail "nothing on screen says: $1"

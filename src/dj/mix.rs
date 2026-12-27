@@ -131,8 +131,9 @@ pub struct Mixer {
     level: f32,
     stopping: bool,
     pub heard: Option<Heard>,
-    /// The DJ's tag, and how many blends apart it is said.
-    pub tag: Option<Arc<Song>>,
+    /// The DJ's tags, said in turn, and how many blends apart.
+    pub tags: Vec<Arc<Song>>,
+    turn: usize,
     pub every: u32,
     blends: u32,
     /// Say the tag at the next bar.
@@ -146,7 +147,7 @@ pub struct Mixer {
 
 impl Default for Mixer {
     fn default() -> Self {
-        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, tag: None, every: 2, blends: 0, due: false, saying: None, under: 1.0, finished: Vec::with_capacity(8) }
+        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, tags: vec![], turn: 0, every: 2, blends: 0, due: false, saying: None, under: 1.0, finished: Vec::with_capacity(8) }
     }
 }
 
@@ -196,9 +197,10 @@ impl Mixer {
         true
     }
 
-    /// Says the tag at the next bar, or now if nothing is playing.
-    pub fn say(&mut self) {
-        self.due = self.tag.is_some() && self.saying.is_none();
+    /// Says a tag at the next bar, or now if nothing is playing. The next in turn if none is named.
+    pub fn say(&mut self, which: Option<usize>) {
+        self.turn = which.unwrap_or(self.turn);
+        self.due = !self.tags.is_empty() && self.saying.is_none();
     }
     pub fn unsay(&mut self) {
         (self.due, self.saying) = (false, None);
@@ -209,6 +211,12 @@ impl Mixer {
     }
     pub fn is_saying(&self) -> bool {
         self.due || self.saying.is_some()
+    }
+
+    fn next_tag(&mut self) -> Option<(Arc<Song>, f64)> {
+        let i = self.turn % self.tags.len().max(1);
+        self.turn = i + 1;
+        Some((self.tags.get(i)?.clone(), 0.0))
     }
 
     pub fn stop(&mut self) {
@@ -227,7 +235,7 @@ impl Mixer {
             let Some(old) = &mut self.now else {
                 // Trying the tag out with no music.
                 if std::mem::take(&mut self.due) {
-                    self.saying = self.tag.clone().map(|t| (t, 0.0));
+                    self.saying = self.next_tag();
                 }
                 *frame = speak(&mut self.saying, rate).map(|v| limit(v * self.volume));
                 continue;
@@ -250,7 +258,7 @@ impl Mixer {
                         let per_beat = new.facts.bpm * new.speed / (old.facts.bpm * old.speed);
                         new.go_to(b.enter + (old.beat() - b.start) * per_beat);
                         b.begun = true;
-                        self.due |= self.tag.is_some() && self.blends % self.every.max(1) == 0;
+                        self.due |= !self.tags.is_empty() && self.blends % self.every.max(1) == 0;
                         self.blends += 1;
                     }
                     let [a, c, a_bass, c_bass] = levels(p, b.speed.is_some());
@@ -264,9 +272,10 @@ impl Mixer {
                     (sound, old.over())
                 }
             };
-            if self.due && (finished || (old.beat() / 4.0).floor() > bar) {
+            let new_bar = (old.beat() / 4.0).floor() > bar;
+            if self.due && (finished || new_bar) {
                 self.due = false;
-                self.saying = self.tag.clone().map(|t| (t, 0.0));
+                self.saying = self.next_tag();
             }
             if finished {
                 self.finished.extend(self.now.take());

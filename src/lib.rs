@@ -90,7 +90,7 @@ impl Shared {
     pub fn dj_view(&self, cfg: &dj::Settings) -> dj::View {
         // Spotify's rules don't allow its music to overlap with anything else.
         let spotify = lock(&self.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
-        let tag = cfg.tag.on && lock(&self.tag).sound.is_some();
+        let tag = cfg.tag.on && !lock(&self.tag).sounds.is_empty();
         lock(&self.dj).view(cfg, spotify, tag)
     }
 

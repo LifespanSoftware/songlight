@@ -2,7 +2,7 @@
 use super::decode::{self, Song};
 use crate::{lock, Shared};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,43 +10,49 @@ use std::time::Duration;
 #[serde(default)]
 pub struct Settings {
     pub on: bool,
-    /// Use the recording instead of saying the words.
+    /// Use the recordings instead of saying the words.
     pub recorded: bool,
     pub words: String,
     /// Windows' name for the voice. Its usual one when empty.
     pub voice: String,
-    pub recording: String,
+    /// Names of files in SongLight's own folder, played in turn.
+    pub recordings: Vec<String>,
     /// Said at every blend, every second one, and so on.
     pub every: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { on: false, recorded: false, words: "You're in the mix with SongLight".into(), voice: String::new(), recording: String::new(), every: 2 }
+        Settings { on: false, recorded: false, words: "You're in the mix with SongLight".into(), voice: String::new(), recordings: vec![], every: 2 }
     }
 }
 
 impl Settings {
-    /// Changes when the sound would.
-    fn sound(&self) -> Option<[&str; 2]> {
-        self.on.then_some(if self.recorded { ["", &self.recording] } else { [&self.voice, self.words.trim()] })
+    /// Whether this would sound different.
+    fn differs(&self, o: &Settings) -> bool {
+        (self.on, self.recorded) != (o.on, o.recorded)
+            || self.on && if self.recorded { self.recordings != o.recordings } else { (self.voice.as_str(), self.words.trim()) != (&o.voice, o.words.trim()) }
     }
 }
 
 /// Letters in the words. Longer ones get in the way of the music.
 pub const MOST: usize = 120;
 /// Seconds a recording can last.
-const LONGEST: u64 = 20;
+const LONGEST: u64 = 30;
+/// Recordings that can be kept.
+pub const FILES: usize = 20;
 
 #[derive(Default)]
 pub struct State {
-    /// Ready to play.
-    pub sound: Option<Arc<Song>>,
+    /// Ready to play, with the name of the file each came from.
+    pub sounds: Vec<(String, Arc<Song>)>,
     pub problem: String,
     /// Voices this PC has.
     pub voices: Vec<String>,
-    /// A recording just chosen in Windows' own window.
-    pub picked: Option<String>,
+    /// Recordings just copied in, for the window to keep.
+    pub added: Vec<String>,
+    /// Why some could not be.
+    pub refused: String,
 }
 
 /// Gets the tag ready whenever it changes.
@@ -59,37 +65,100 @@ pub fn run(shared: Arc<Shared>) {
         let now = lock(&shared.cfg).dj.tag.clone();
         let settled = seen.replace(now.clone()) == Some(now.clone());
         // Wait for a pause in typing.
-        if !settled || done.as_ref().is_some_and(|d: &Settings| d.sound() == now.sound()) {
+        if !settled || done.as_ref().is_some_and(|d: &Settings| !d.differs(&now)) {
             continue;
         }
-        let r = std::panic::catch_unwind(|| make(&now)).unwrap_or_else(|_| Err("That can't be played".into()));
+        let (sounds, problem) = make(&now, &folder());
         let mut t = lock(&shared.tag);
-        (t.sound, t.problem) = match r {
-            Ok(s) => (s.map(Arc::new), String::new()),
-            Err(e) => (None, e),
-        };
+        (t.sounds, t.problem) = (sounds, problem);
         done = Some(now);
     }
 }
 
-fn make(s: &Settings) -> Result<Option<Song>, String> {
-    match s.sound() {
-        None | Some([_, ""]) => Ok(None),
-        Some([_, file]) if s.recorded => {
-            let path = Path::new(file);
-            let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-            let f = std::fs::File::open(path).map_err(|e| format!("The recording could not be opened ({e})"))?;
-            let long = "is too long";
-            let (song, _) = decode::sound(Box::new(f), kind, LONGEST, long, &|| false)
-                .map_err(|e| if e == long { format!("The recording is longer than {LONGEST} seconds") } else { format!("The recording {e}") })?;
-            finish(song, false).map(Some)
+fn folder() -> PathBuf {
+    crate::model::Config::path().with_file_name("tags")
+}
+
+/// Everything that can be played, and the first thing that went wrong.
+fn make(s: &Settings, folder: &Path) -> (Vec<(String, Arc<Song>)>, String) {
+    let mut out = (vec![], String::new());
+    if s.on && s.recorded {
+        for name in &s.recordings {
+            match recording(&folder.join(name)) {
+                Ok(song) => out.0.push((name.clone(), Arc::new(song))),
+                Err(e) if out.1.is_empty() => out.1 = format!("{name} {e}"),
+                Err(_) => {}
+            }
         }
-        Some([voice, words]) => {
-            let words: String = words.chars().take(MOST).collect();
-            let wav = speech::say(&words, voice)?;
-            let (song, _) = decode::sound(Box::new(std::io::Cursor::new(wav)), "wav", 60, "is too long", &|| false).map_err(|e| format!("The voice {e}"))?;
-            finish(song, true).map(Some)
+    } else if s.on && !s.words.trim().is_empty() {
+        match spoken(s.words.trim(), &s.voice) {
+            Ok(song) => out.0.push((String::new(), Arc::new(song))),
+            Err(e) => out.1 = e,
         }
+    }
+    out
+}
+
+fn spoken(words: &str, voice: &str) -> Result<Song, String> {
+    let words: String = words.chars().take(MOST).collect();
+    let wav = speech::say(&words, voice)?;
+    let (song, _) = decode::sound(Box::new(std::io::Cursor::new(wav)), "wav", 60, "is too long", &|| false).map_err(|e| format!("The voice {e}"))?;
+    finish(song, true)
+}
+
+fn recording(path: &Path) -> Result<Song, String> {
+    let read = || {
+        let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        let f = std::fs::File::open(path).map_err(|e| format!("could not be opened ({e})"))?;
+        let (song, _) = decode::sound(Box::new(f), kind, LONGEST, "is longer than 30 seconds", &|| false)?;
+        finish(song, false)
+    };
+    // An odd file must not stop the rest.
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("could not be read".into()))
+}
+
+/// Copies recordings in, so they still work when the originals move. The names turn up in `State::added`.
+pub fn add(shared: &Arc<Shared>, files: Vec<PathBuf>) {
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let have = lock(&shared.cfg).dj.tag.recordings.len();
+        let (added, refused) = copy_in(&files, &folder(), FILES.saturating_sub(have));
+        let mut t = lock(&shared.tag);
+        t.added.extend(added);
+        t.refused = refused;
+    });
+}
+
+fn copy_in(files: &[PathBuf], folder: &Path, room: usize) -> (Vec<String>, String) {
+    let (mut added, mut refused) = (vec![], vec![]);
+    for f in files {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if added.len() >= room {
+            refused.push(format!("Only {FILES} recordings can be kept"));
+            break;
+        }
+        let copy = || {
+            recording(f)?;
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+            // Never write over one that is already there.
+            let (stem, kind) = name.rsplit_once('.').unwrap_or((&name, "wav"));
+            let free = (1..).map(|n| if n == 1 { name.clone() } else { format!("{stem} {n}.{kind}") }).find(|n| !folder.join(n).exists()).unwrap();
+            std::fs::copy(f, folder.join(&free)).map_err(|e| format!("could not be copied ({e})"))?;
+            Ok::<_, String>(free)
+        };
+        match copy() {
+            Ok(n) => added.push(n),
+            Err(e) => refused.push(format!("{name} {e}")),
+        }
+    }
+    (added, refused.join(". "))
+}
+
+/// Deletes SongLight's copy. The original is left alone.
+pub fn remove(name: &str) {
+    // Settings can be edited by hand, so make sure this is only a name.
+    if Path::new(name).file_name() == Some(name.as_ref()) {
+        let _ = std::fs::remove_file(folder().join(name));
     }
 }
 
@@ -98,7 +167,7 @@ fn finish(mut s: Song, echo: bool) -> Result<Song, String> {
     let loud = |f: &[i16; 2]| f[0].unsigned_abs().max(f[1].unsigned_abs());
     let peak = s.frames.iter().map(loud).max().unwrap_or(0);
     if peak < 100 {
-        return Err("There is no sound in it".into());
+        return Err("has no sound in it".into());
     }
     let heard = |f: &[i16; 2]| loud(f) > peak / 50;
     let from = s.frames.iter().position(heard).unwrap_or(0);
@@ -178,12 +247,41 @@ mod tests {
         assert!(finish(Song { rate: 10000, frames: vec![[0; 2]; 100] }, true).is_err());
     }
 
+    #[test]
+    fn recordings_are_copied_in_and_bad_ones_refused() {
+        let dir = std::env::temp_dir().join(format!("songlight-tag-{}", std::process::id()));
+        let kept = dir.join("tags");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = |name: &str, seconds: u32| {
+            let data = [0u8, 64, 0, 192].repeat((4000 * seconds) as usize);
+            let mut b = b"RIFF".to_vec();
+            b.extend((36 + data.len() as u32).to_le_bytes());
+            b.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data");
+            b.extend((data.len() as u32).to_le_bytes());
+            b.extend(data);
+            std::fs::write(dir.join(name), b).unwrap();
+            dir.join(name)
+        };
+        let (a, long) = (wav("Tag.wav", 2), wav("Long.wav", 40));
+        std::fs::write(dir.join("bad.mp3"), b"nothing").unwrap();
+        let (added, refused) = copy_in(&[a.clone(), a.clone(), long, dir.join("bad.mp3")], &kept, 9);
+        assert_eq!(added, ["Tag.wav", "Tag 2.wav"]);
+        assert!(refused.contains("Long.wav is longer than 30 seconds") && refused.contains("bad.mp3 "), "{refused}");
+        assert_eq!(copy_in(&[a.clone(), a], &kept, 1).0.len(), 1);
+
+        let s = Settings { on: true, recorded: true, recordings: vec!["gone.wav".into(), "Tag.wav".into()], ..Default::default() };
+        let (sounds, problem) = make(&s, &kept);
+        assert_eq!(sounds.len(), 1, "one missing file does not stop the others");
+        assert!(problem.starts_with("gone.wav could not be opened"), "{problem}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_can_say_it() {
         // Nothing is played, only made. Some editions of Windows have no voices.
         if !speech::voices().is_empty() {
-            let s = make(&Settings { on: true, ..Default::default() }).unwrap().unwrap();
+            let s = spoken("DJ Sam in the mix", "").unwrap();
             assert!((1.0..15.0).contains(&(s.frames.len() as f32 / s.rate as f32)));
         }
     }

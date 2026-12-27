@@ -16,12 +16,16 @@ impl App {
         if let Some(found) = lock(&self.shared.jellyfin).found.take() {
             cfg.dj.jellyfin = found;
         }
-        // A folder can also be dropped onto the window.
-        let dropped = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| p.is_absolute()));
-        if let Some(p) = dropped {
-            let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
-            cfg.dj.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into());
-            cfg.dj.from = From::Folder;
+        // Files can also be dropped onto the window.
+        let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
+        if let Some(p) = dropped.first() {
+            if cfg.dj.tag.on && cfg.dj.tag.recorded && dropped.iter().all(|p| p.is_file()) {
+                dj::tag::add(&self.shared, dropped);
+            } else {
+                let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
+                cfg.dj.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into());
+                cfg.dj.from = From::Folder;
+            }
         }
 
         ui.horizontal(|ui| {
@@ -331,16 +335,14 @@ impl App {
         }
         let ready = self.shared.dj_view(&cfg.dj).can_say;
         let t = &mut cfg.dj.tag;
-        let (problem, voices) = {
+        let (problem, refused, voices, sounds) = {
             let mut s = lock(&self.shared.tag);
-            if let Some(p) = s.picked.take() {
-                t.recording = p;
-            }
-            (s.problem.clone(), s.voices.clone())
+            t.recordings.append(&mut s.added);
+            (s.problem.clone(), s.refused.clone(), s.voices.clone(), s.sounds.iter().map(|s| s.0.clone()).collect::<Vec<_>>())
         };
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            for (r, name) in [(false, "Say these words"), (true, "Play my recording")] {
+            for (r, name) in [(false, "Say these words"), (true, "Play my own tags")] {
                 if choice(ui, t.recorded == r, name).clicked() {
                     t.recorded = r;
                 }
@@ -348,17 +350,33 @@ impl App {
         });
         ui.add_space(8.0);
         if t.recorded {
+            let mut gone = None;
+            for (i, name) in t.recordings.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let place = sounds.iter().position(|s| s == name);
+                    if ui.add_enabled(ready && place.is_some(), Button::new("Play").min_size(vec2(60.0, 30.0))).clicked() {
+                        lock(&self.shared.dj).asks.push(Ask::Say(place));
+                    }
+                    if ui.add(Button::new("Remove").min_size(vec2(70.0, 30.0))).on_hover_text("Your original file is kept").clicked() {
+                        gone = Some(i);
+                    }
+                    ui.add(Label::new(name.rsplit_once('.').map_or(name.as_str(), |n| n.0)).truncate());
+                });
+            }
+            if let Some(i) = gone {
+                dj::tag::remove(&t.recordings.remove(i));
+            }
             ui.horizontal(|ui| {
                 #[cfg(windows)]
-                if ui.add(Button::new(if t.recording.is_empty() { "Choose a recording" } else { "Change recording" }).min_size(vec2(0.0, 34.0))).clicked() {
+                if ui.add_enabled(t.recordings.len() < dj::tag::FILES, Button::new("Add tags").min_size(vec2(90.0, 34.0))).clicked() {
                     dj::pick(&self.shared, true);
                 }
-                #[cfg(not(windows))]
-                ui.add(TextEdit::singleline(&mut t.recording).background_color(CONTROL).hint_text("Recording").desired_width(400.0));
-                let name = std::path::Path::new(&t.recording).file_name().unwrap_or_default().to_string_lossy();
-                let about = if t.recording.is_empty() { "Up to 20 seconds, such as one made on your phone".into() } else { name };
-                ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
+                let about = if t.recordings.len() > 1 { "Played in turn. You can drop files here too" } else { "Sound files up to 30 seconds. You can drop them here too" };
+                ui.label(RichText::new(about).color(MUTED));
             });
+            if !refused.is_empty() {
+                ui.label(RichText::new(refused).color(WARN));
+            }
         } else {
             ui.horizontal(|ui| {
                 ui.add(TextEdit::singleline(&mut t.words).background_color(CONTROL).char_limit(dj::tag::MOST).hint_text("DJ Sam in the mix").desired_width(360.0).margin(Margin::symmetric(8, 8)));
@@ -382,7 +400,7 @@ impl App {
             }
             ui.add_space(12.0);
             if ui.add_enabled(ready, Button::new("Say it now").min_size(vec2(100.0, 34.0))).clicked() {
-                lock(&self.shared.dj).asks.push(Ask::Say);
+                lock(&self.shared.dj).asks.push(Ask::Say(None));
             }
         });
         if !problem.is_empty() {

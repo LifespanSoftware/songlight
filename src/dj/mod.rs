@@ -98,8 +98,8 @@ pub enum Ask {
     Stop,
     /// Look in the folder again.
     Look,
-    /// Say the tag now.
-    Say,
+    /// Say the next tag, or a certain one, now.
+    Say(Option<usize>),
 }
 
 /// Everything the window shows.
@@ -509,10 +509,10 @@ pub fn run(shared: Arc<Shared>) {
                     d.paused = false;
                     lock(&mixer).paused = false;
                 }
-                Ask::Say => {
+                Ask::Say(which) => {
                     drop(d);
                     if shared.dj_view(&cfg).can_say {
-                        lock(&mixer).say();
+                        lock(&mixer).say(which);
                     }
                 }
                 _ => {}
@@ -520,10 +520,10 @@ pub fn run(shared: Arc<Shared>) {
         }
 
         let on = lock(&shared.dj).on;
-        let sound = lock(&shared.tag).sound.clone().filter(|_| cfg.tag.on);
+        let tags: Vec<_> = if cfg.tag.on { lock(&shared.tag).sounds.iter().map(|s| s.1.clone()).collect() } else { vec![] };
         let (busy, saying) = {
             let mut m = lock(&mixer);
-            (m.tag, m.every) = (sound, cfg.tag.every);
+            (m.tags, m.every) = (tags, cfg.tag.every);
             (m.playing().is_some(), m.is_saying())
         };
         if !on && !busy && !saying {
@@ -633,10 +633,10 @@ pub fn run(shared: Arc<Shared>) {
     std::thread::sleep(Duration::from_millis(200));
 }
 
-/// Shows Windows' own chooser, for a music folder or the tag's recording. The answer turns up in
-/// `Dj::picked` or `tag::State::picked`.
+/// Shows Windows' own chooser, for a music folder or recordings for the tag. A folder
+/// turns up in `Dj::picked`.
 #[cfg(windows)]
-pub fn pick(shared: &Arc<Shared>, recording: bool) {
+pub fn pick(shared: &Arc<Shared>, recordings: bool) {
     use windows::Win32::System::Com::*;
     use windows::core::w;
     use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, *};
@@ -646,25 +646,30 @@ pub fn pick(shared: &Arc<Shared>, recording: bool) {
     let owner = unsafe { GetForegroundWindow() }.0 as isize;
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let choose = || -> windows::core::Result<String> {
+        let choose = || -> windows::core::Result<Vec<String>> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            let kind = if recording { FOS_FILEMUSTEXIST } else { FOS_PICKFOLDERS };
+            let kind = if recordings { FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT } else { FOS_PICKFOLDERS };
             d.SetOptions(d.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
-            if recording {
+            if recordings {
                 d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sound"), pszSpec: w!("*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg") }])?;
             }
             d.Show(Some(windows::Win32::Foundation::HWND(owner as *mut _)))?;
-            let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let text = name.to_string();
-            CoTaskMemFree(Some(name.0 as *const _));
-            Ok(text?)
+            let found = d.GetResults()?;
+            let mut out = vec![];
+            for i in 0..found.GetCount()? {
+                let name = found.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let text = name.to_string();
+                CoTaskMemFree(Some(name.0 as *const _));
+                out.push(text?);
+            }
+            Ok(out)
         };
         // An error here is nearly always the person pressing Cancel.
-        if let Ok(path) = choose() {
-            if recording {
-                lock(&shared.tag).picked = Some(path);
+        if let Ok(paths) = choose() {
+            if recordings {
+                tag::add(&shared, paths.into_iter().map(PathBuf::from).collect());
             } else {
-                lock(&shared.dj).picked = Some(path);
+                lock(&shared.dj).picked = paths.into_iter().next();
             }
         }
         CoUninitialize();
@@ -828,12 +833,15 @@ pub mod tests {
     fn the_tag_is_said_on_a_bar_every_other_blend() {
         let song = Arc::new(made_up(128.0, 0.31, 44100, 110.0));
         let mut m = Mixer::default();
-        m.tag = Some(Arc::new(Song { rate: 22050, frames: vec![[8000; 2]; 22050 * 2] }));
+        m.tags = [2, 1].map(|s| Arc::new(Song { rate: 22050, frames: vec![[8000; 2]; 22050 * s] })).to_vec();
         // With no music it is said at once, for trying it out.
-        m.say();
+        m.say(Some(0));
         let out = play(&mut m, 3.0);
         let heard = out.iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
         assert!((1.95..2.05).contains(&heard) && !m.is_saying(), "{heard}");
+        m.say(None);
+        let heard = play(&mut m, 3.0).iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
+        assert!((0.95..1.05).contains(&heard), "then the other one, {heard}");
 
         m.queue(deck(0, &song), 32, false);
         let mut said = vec![];
@@ -857,7 +865,7 @@ pub mod tests {
             said.push(started);
         }
         assert_eq!(said, [true, false, true]);
-        m.say();
+        m.say(None);
         m.stop();
         play(&mut m, 4.0);
         assert!(!m.is_saying(), "stopping ends it");
