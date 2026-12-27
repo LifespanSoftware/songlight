@@ -5,10 +5,14 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
-## [0.1.3] - 2026-12-29
+## [0.1.2] - 2026-12-28
 
 ### Added
 
+- Light shows: 17 ready to play, from Disco, Club and Neon to Ocean, Candlelight and Fireworks. Party shows move to the beat, and all of them run without music too. Pick one on Show, or in the Android app.
+- A step-by-step guide for new people. It opens the first time you start SongLight, asks how your lights are connected and which kind they are, shows the number to set on each light, then tests them. Open it again with Set up step by step, under Lights in Settings.
+- Six more effects in Automatic: Wave, Breathe, Bounce, Fill, Sparkle and Burst. They are in the Android app too.
+- Connection, in Settings, lists the USB adapters plugged into this PC, and finds Art-Net boxes when you press Search the network. Press Use to change to another one at any time.
 - DJ: choose a folder of music files and SongLight mixes them into one long set by itself. It works out each song's speed, key and energy, picks an order that builds through the night, and blends each song into the next with the beats matched. Songs that can't be matched get a simple fade. It has three styles: Clubbing, House party and Chill.
 - Jellyfin: DJ can mix music from your own Jellyfin server. Connect with a short code, then choose a playlist, an album or your whole library.
 - The lights follow the mix exactly, and build up in the bars before a drop.
@@ -19,10 +23,25 @@ the next day's if that one is already out.
 
 ### Changed
 
+- Smart listens more closely. It tells quiet, steady and lively parts of a song apart, marks the beat coming back after a break with a Burst, changes effect on the beat, and gives each song its own order.
+- SongLight works out for itself whether a USB adapter is an Open DMX or a DMX USB Pro, and notices when one is plugged in or taken out.
 - Lights and Connection are now in Settings, and SongLight opens on Home.
+
+### Fixed
+
+- Changing to another adapter or box turns off the lights on the one you leave. They used to stay on their last colour.
 
 ### Try it
 
+- In Automatic, choose Smart and play a song with a quiet part and a big drop: the effect named after Now changes with the music, and shows Burst when the beat comes back.
+- Try Wave, Bounce, Fill, Sparkle and Burst: each looks different. Pick one in the Android app too.
+- In Settings, open Connection and plug in your USB adapter: it appears within a few seconds. Press Use: the lights work, and it says Open DMX USB or DMX USB Pro.
+- With two adapters, or an adapter and an Art-Net box, press Use on the other one: its lights come on and the first ones go dark.
+- On Show, press Light shows, then Disco with nothing playing: the lights change colour at a steady pace. Play a song: they change on its beat.
+- Pick Ocean: slow waves of blue and turquoise, and the Beat strength slider goes away.
+- In the Android app, press Light shows and pick Candlelight: the lights flicker orange, and the PC shows Candlelight chosen.
+- In Settings, open Lights, press Set up step by step and go through it without changing the lights: your lights, names and colours are still there afterwards.
+- In the guide's last step, press Test on a light: only that light turns white.
 - On DJ, press Choose a music folder and pick one with at least two songs: they are counted as SongLight listens to them, and Songs shows each one's speed and key.
 - Press Start the mix: music plays, and the lights on Show take its colours and move on its beat.
 - Press Next song: within a few seconds the next song blends in without the beat stumbling.
@@ -36,36 +55,6 @@ the next day's if that one is already out.
 - Turn off the PIN and press Turn on Windows Hello: Windows checks it's you, and asks again after Lock now.
 - On DJ, press Jellyfin server, type your server's address and press Connect: a six-digit code appears. Type it into Jellyfin under Quick Connect: SongLight says it's connected.
 - Press Choose music, pick a playlist, then Start the mix: songs from the server play and blend.
-
-## [0.1.2] - 2026-12-28
-
-### Added
-
-- Light shows: 17 ready to play, from Disco, Club and Neon to Ocean, Candlelight and Fireworks. Party shows move to the beat, and all of them run without music too. Pick one on Show, or in the Android app.
-- A step-by-step guide for new people. It opens the first time you start SongLight, asks how your lights are connected and which kind they are, shows the number to set on each light, then tests them. Open it again with Set up step by step on Lights.
-- Six more effects in Automatic: Wave, Breathe, Bounce, Fill, Sparkle and Burst. They are in the Android app too.
-- Connection lists the USB adapters plugged into this PC, and finds Art-Net boxes when you press Search the network. Press Use to change to another one at any time.
-
-### Changed
-
-- Smart listens more closely. It tells quiet, steady and lively parts of a song apart, marks the beat coming back after a break with a Burst, changes effect on the beat, and gives each song its own order.
-- SongLight works out for itself whether a USB adapter is an Open DMX or a DMX USB Pro, and notices when one is plugged in or taken out.
-
-### Fixed
-
-- Changing to another adapter or box turns off the lights on the one you leave. They used to stay on their last colour.
-
-### Try it
-
-- In Automatic, choose Smart and play a song with a quiet part and a big drop: the effect named after Now changes with the music, and shows Burst when the beat comes back.
-- Try Wave, Bounce, Fill, Sparkle and Burst: each looks different. Pick one in the Android app too.
-- Open Connection and plug in your USB adapter: it appears within a few seconds. Press Use: the lights work, and it says Open DMX USB or DMX USB Pro.
-- With two adapters, or an adapter and an Art-Net box, press Use on the other one: its lights come on and the first ones go dark.
-- On Show, press Light shows, then Disco with nothing playing: the lights change colour at a steady pace. Play a song: they change on its beat.
-- Pick Ocean: slow waves of blue and turquoise, and the Beat strength slider goes away.
-- In the Android app, press Light shows and pick Candlelight: the lights flicker orange, and the PC shows Candlelight chosen.
-- On Lights, press Set up step by step and go through it without changing the lights: your lights, names and colours are still there afterwards.
-- In the guide's last step, press Test on a light: only that light turns white.
 
 ## [0.1.1] - 2026-12-27
 
