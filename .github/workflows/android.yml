@@ -26,15 +26,17 @@ jobs:
           cargo build -q --locked --example headless
           android/test.sh
       - name: Test on an emulator
+        timeout-minutes: 15
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/avds"; mkdir -p "$ANDROID_AVD_HOME"
           image='system-images;android-35;default;x86_64'
           sdkmanager --install emulator "$image" > /dev/null
           echo no | avdmanager create avd -n test -k "$image" -d pixel_6 > /dev/null
-          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          adb wait-for-device
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
+          timeout 60 adb wait-for-device || { cat emulator.log; exit 1; }
           timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           sleep 15
           android/emulator-test.sh
