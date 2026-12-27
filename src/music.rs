@@ -114,6 +114,30 @@ pub fn read_cover(bytes: &[u8], from_spotify: bool) -> Option<(image::RgbaImage,
 #[cfg(windows)]
 pub use win::run;
 
+/// Buttons that work on whichever player is being followed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Control {
+    PlayPause,
+    Next,
+    Previous,
+}
+
+/// Opens Spotify itself, at a playlist if one is given. False if it isn't on this PC.
+pub fn open_spotify(address: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::core::{w, HSTRING, PCWSTR};
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(address), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        r.0 as isize > 32
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = address;
+        false
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -130,6 +154,10 @@ mod win {
         let mut reader = Reader::default();
         while !shared.stopping() {
             let follow = lock(&shared.cfg).follow.clone();
+            let asked = std::mem::take(&mut *lock(&shared.controls));
+            for c in asked {
+                reader.control(c);
+            }
             let result = reader.poll(&follow);
             {
                 let mut m = lock(&shared.music);
@@ -143,7 +171,12 @@ mod win {
                     }
                 }
             }
-            std::thread::sleep(Duration::from_millis(400));
+            // Buttons should feel quick.
+            for _ in 0..8 {
+                if lock(&shared.controls).is_empty() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
         }
     }
 
@@ -158,6 +191,18 @@ mod win {
     }
 
     impl Reader {
+        /// Presses a button on the player being followed.
+        fn control(&self, c: Control) -> Option<bool> {
+            let sessions = self.manager.as_ref()?.GetSessions().ok()?;
+            let s = sessions.into_iter().find(|s| s.SourceAppUserModelId().is_ok_and(|id| id.to_string() == self.last))?;
+            let done = match c {
+                Control::PlayPause => s.TryTogglePlayPauseAsync(),
+                Control::Next => s.TrySkipNextAsync(),
+                Control::Previous => s.TrySkipPreviousAsync(),
+            };
+            done.ok()?.join().ok()
+        }
+
         fn poll(&mut self, follow: &Follow) -> windows::core::Result<(Option<Track>, Vec<Player>)> {
             if self.manager.is_none() {
                 self.manager = Some(GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.join()?);

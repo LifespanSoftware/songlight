@@ -106,6 +106,11 @@ impl Remote {
         }
     }
 
+    /// The music is playing on a phone, not here.
+    pub fn has_song(&self) -> bool {
+        self.song.is_some()
+    }
+
     /// The song and sound to follow: a phone's while it shares, otherwise this PC's.
     pub fn choose(&self, mut music: MusicState, mut audio: AudioState) -> (MusicState, AudioState) {
         if let Some((_, track)) = &self.song {

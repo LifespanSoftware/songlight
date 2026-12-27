@@ -19,6 +19,10 @@ fn main() {
     {
         let s = shared.clone();
         std::thread::spawn(move || songlight::devices::run(s));
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::dj::listen(s));
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::dj::run(s));
     }
     #[cfg(windows)]
     {

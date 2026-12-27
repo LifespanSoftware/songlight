@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod devices;
+pub mod dj;
 pub mod dmx;
 pub mod engine;
 pub mod model;
@@ -7,7 +8,9 @@ pub mod music;
 pub mod palette;
 pub mod remote;
 pub mod shows;
+pub mod spotify;
 pub mod update;
+pub mod web;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,6 +27,10 @@ pub struct Shared {
     pub update: Mutex<update::State>,
     pub remote: Mutex<remote::Remote>,
     pub devices: Mutex<devices::Found>,
+    pub dj: Mutex<dj::Dj>,
+    /// Buttons pressed for the music player.
+    pub controls: Mutex<Vec<music::Control>>,
+    pub spotify: Mutex<spotify::State>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -52,13 +59,31 @@ impl Shared {
             update: Default::default(),
             remote: Default::default(),
             devices: Default::default(),
+            dj: Default::default(),
+            controls: Default::default(),
+            spotify: Default::default(),
             test: Mutex::new(None),
         })
     }
-    /// The song and sound the lights follow now, from this PC or a phone.
+    /// Presses play, pause or skip on the DJ if it's on, otherwise on the music player.
+    pub fn control(&self, c: music::Control) {
+        let mut d = lock(&self.dj);
+        if d.on {
+            match c {
+                music::Control::PlayPause => d.asks.push(dj::Ask::Pause),
+                music::Control::Next => d.asks.push(dj::Ask::Skip),
+                music::Control::Previous => {}
+            }
+        } else {
+            lock(&self.controls).push(c);
+        }
+    }
+
+    /// The song and sound the lights follow now, from the DJ, a phone or this PC.
     pub fn now(&self) -> (music::MusicState, audio::AudioState) {
         let (m, a) = (lock(&self.music).clone(), lock(&self.audio).clone());
-        lock(&self.remote).choose(m, a)
+        let (m, a) = lock(&self.remote).choose(m, a);
+        lock(&self.dj).follow(m, a)
     }
     pub fn stopping(&self) -> bool {
         self.stop.load(Ordering::Relaxed)

@@ -194,6 +194,7 @@ pub struct Config {
     pub follow: Follow,
     pub updates: Updates,
     pub phones: crate::remote::Phones,
+    pub dj: crate::dj::Settings,
     /// Colours the user chose for particular songs.
     pub songs: BTreeMap<String, Vec<Rgb>>,
 }
@@ -217,6 +218,7 @@ impl Default for Config {
             follow: Follow::default(),
             updates: Updates::Auto,
             phones: Default::default(),
+            dj: Default::default(),
             songs: BTreeMap::new(),
         }
     }

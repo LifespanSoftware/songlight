@@ -146,13 +146,11 @@ pub use win::{install, run};
 #[cfg(windows)]
 mod win {
     use super::*;
+    use crate::web::{self, Request};
     use crate::{lock, Shared};
-    use std::ffi::c_void;
     use std::io::Write;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use windows::core::{w, HSTRING, PCWSTR};
-    use windows::Win32::Networking::WinHttp::*;
 
     pub fn run(shared: Arc<Shared>) {
         // Whatever was downloaded last time is installed by now, or out of date.
@@ -259,73 +257,9 @@ mod win {
         let _ = c.spawn();
     }
 
-    struct Handle(*mut c_void);
-    impl Drop for Handle {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                let _ = unsafe { WinHttpCloseHandle(self.0) };
-            }
-        }
-    }
-    fn handle(p: *mut c_void) -> Result<Handle, String> {
-        if p.is_null() { Err(offline(&windows::core::Error::from_thread())) } else { Ok(Handle(p)) }
-    }
-
-    fn offline(e: &windows::core::Error) -> String {
-        format!("Could not reach GitHub ({})", crate::why(e))
-    }
-
-    /// Reads an address with Windows' own web support, following redirects but
-    /// never from https to http. Returns the status code.
     fn fetch(url: &str, limit: u64, to: &mut impl Write, shared: &Shared) -> Result<u32, String> {
-        let (secure, rest) = match url.strip_prefix("https://") {
-            Some(r) => (true, r),
-            None if TEST_FEED.is_some() => (false, url.strip_prefix("http://").ok_or("Bad address")?),
-            None => return Err("Refused an address that isn't secure".into()),
-        };
-        let (host, path) = rest.split_once('/').ok_or("Bad address")?;
-        let (host, port) = match host.split_once(':') {
-            Some((h, p)) => (h, p.parse().map_err(|_| "Bad address")?),
-            None => (host, if secure { 443 } else { 80 }),
-        };
-        let e = |e: windows::core::Error| offline(&e);
-        unsafe {
-            let agent = HSTRING::from(format!("SongLight/{CURRENT}"));
-            let session = handle(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
-            WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(e)?;
-            let connection = handle(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
-            let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-            let request = handle(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
-            WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(e)?;
-            WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(e)?;
-            let (mut status, mut size) = (0u32, 4u32);
-            WinHttpQueryHeaders(
-                request.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                PCWSTR::null(),
-                Some(&mut status as *mut u32 as *mut c_void),
-                &mut size,
-                std::ptr::null_mut(),
-            )
-            .map_err(e)?;
-            let mut buf = vec![0u8; 64 * 1024];
-            let mut total = 0u64;
-            loop {
-                if shared.stopping() {
-                    return Err("Stopped".into());
-                }
-                let mut got = 0u32;
-                WinHttpReadData(request.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut got).map_err(e)?;
-                if got == 0 {
-                    return Ok(status);
-                }
-                total += got as u64;
-                if total > limit {
-                    return Err("The answer was larger than expected".into());
-                }
-                to.write_all(&buf[..got as usize]).map_err(|e| format!("Could not save the update ({e})"))?;
-            }
-        }
+        let r = Request { method: "GET", url, headers: &[], body: &[], limit, who: "GitHub", allow_plain: TEST_FEED.is_some() };
+        web::fetch(&r, to, &|| shared.stopping())
     }
 }
 

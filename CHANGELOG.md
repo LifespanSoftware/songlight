@@ -5,6 +5,26 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
+## [0.1.3] - 2026-12-29
+
+### Added
+
+- DJ: choose a folder of music files and SongLight mixes them into one long set by itself. It works out each song's speed, key and energy, picks an order that builds through the night, and blends each song into the next with the beats matched. Songs that can't be matched get a simple fade. It has three styles: Clubbing, House party and Chill.
+- The lights follow the mix exactly, and build up in the bars before a drop.
+- Play, pause and skip on Show, for Spotify, your own mix or any other player on this PC.
+- Spotify playlists: DJ can fill a new private playlist in your Spotify account with songs for the style you choose. It needs Spotify Premium and a short, one-time setup.
+
+### Try it
+
+- On DJ, press Choose a music folder and pick one with at least two songs: they are counted as SongLight listens to them, and Songs shows each one's speed and key.
+- Press Start the mix: music plays, and the lights on Show take its colours and move on its beat.
+- Press Next song: within a few seconds the next song blends in without the beat stumbling.
+- Press Pause, then Play: the music stops and carries on from the same place.
+- Press Stop: the music fades out.
+- Play a song in Spotify and press Pause, Play, Next and Back on Show: Spotify does each one.
+- On DJ, open Set up Spotify, follow the steps, then press Make playlist and agree in your browser: a private playlist called SongLight Clubbing appears in Spotify.
+- Press Start the mix while Spotify is playing: the button is greyed out and asks you to pause Spotify first.
+
 ## [0.1.2] - 2026-12-28
 
 ### Added

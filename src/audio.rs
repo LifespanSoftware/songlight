@@ -15,6 +15,8 @@ pub struct AudioState {
     pub bpm: Option<f32>,
     /// Counts up by one when the beat comes back after a break without it.
     pub drops: u64,
+    /// Climbs from 0 to 1 in the bars before a drop, when it is known one is coming.
+    pub build: f32,
 }
 
 /// Beats closer than this are ignored, so lights never flash more than three times a second.

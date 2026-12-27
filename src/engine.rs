@@ -182,7 +182,10 @@ impl Engine {
         // Fast speeds change colour more often.
         let hold = if cfg.speed > 0.7 { 2 } else if cfg.speed > 0.3 { 4 } else { 8 };
 
-        let looks = (0..n)
+        // Start a build-up low, so the drop feels bigger.
+        let rise = if cfg.effect == Effect::Smart && audio.build > 0.0 { 0.3 + 0.6 * audio.build } else { 1.0 };
+
+        let looks: Vec<Look> = (0..n)
             .map(|i| {
                 let place = i as f32 / n as f32;
                 match effect {
@@ -231,6 +234,7 @@ impl Engine {
                     Effect::Split => Look { rgb: at(step / (hold / 2) + i as u64 % 2), level: 0.25 + 0.75 * swell },
                 }
             })
+            .map(|l| Look { level: l.level * rise, ..l })
             .collect();
         match effect {
             Effect::Flow | Effect::Smart => (looks, 0.6, 0.25),
@@ -269,9 +273,14 @@ impl Engine {
             Mood::Steady
         };
 
-        let dropped = audio.drops != std::mem::replace(&mut s.drops, audio.drops);
+        let dropped = audio.drops > std::mem::replace(&mut s.drops, audio.drops);
         if dropped && has_beat {
             (s.mood, s.now, s.age, s.beats, s.burst) = (Mood::Lively, Effect::Burst, 0.0, 0, true);
+            return s.now;
+        }
+        if audio.build > 0.0 && has_beat && n > 2 {
+            // Lights join in one by one until the drop.
+            (s.mood, s.now, s.age, s.beats, s.burst) = (Mood::Lively, Effect::Fill, 0.0, 0, false);
             return s.now;
         }
         let due = if s.burst {

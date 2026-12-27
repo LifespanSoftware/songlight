@@ -21,11 +21,19 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 ## Music
 
 - Listen only to Spotify, so notification sounds don't affect the beat.
-- Spot build-ups before a drop, and let the lights build with them.
+- Spot build-ups before a drop in Spotify and other players, as the DJ does with your own files.
 - Tap tempo, for when the beat is hard to hear.
 - Use a microphone or line input, for DJ mixers and live bands.
 - A timing slider, for Bluetooth speakers that play late.
 - Follow Spotify playing on another device. Spotify's own service needs a sign-in and a Premium account for this.
+
+## DJ
+
+- Run the DJ and music buttons from the phone.
+- Song requests: choose what plays next.
+- Build the mix from a playlist file or chosen songs instead of a whole folder.
+- Set how lively the mix is, and how long it lasts.
+- Choose which speakers or headphones it plays through.
 
 ## Shows
 

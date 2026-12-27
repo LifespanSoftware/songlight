@@ -1,0 +1,730 @@
+//! Mixes the person's own music files into one long set, with the lights in step.
+pub mod analyse;
+pub mod decode;
+pub mod mix;
+pub mod out;
+pub mod plan;
+
+use crate::audio::AudioState;
+use crate::music::{self, MusicState, Track};
+use crate::shows::chance;
+use crate::{lock, palette, Shared};
+use analyse::Facts;
+use mix::{Deck, Heard, Mixer};
+use plan::Style;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Where the music is. Empty until someone chooses.
+    pub folder: String,
+    pub style: Style,
+    /// 0 to 1.
+    pub volume: f32,
+    pub spotify: crate::spotify::Settings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { folder: String::new(), style: Style::default(), volume: 0.8, spotify: Default::default() }
+    }
+}
+
+/// One music file.
+#[derive(Clone)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub title: String,
+    pub artist: String,
+    pub state: Listened,
+}
+
+#[derive(Clone)]
+pub enum Listened {
+    NotYet,
+    Ready(Arc<Facts>),
+    /// Why it can't be used.
+    No(String),
+}
+
+impl Entry {
+    pub fn facts(&self) -> Option<&Arc<Facts>> {
+        if let Listened::Ready(f) = &self.state { Some(f) } else { None }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ask {
+    Start,
+    /// Pauses, or carries on.
+    Pause,
+    Skip,
+    Stop,
+    /// Look in the folder again.
+    Look,
+}
+
+/// Everything the window shows.
+#[derive(Default)]
+pub struct Dj {
+    pub songs: Vec<Entry>,
+    /// Goes up with every folder, so late answers about the last one are dropped.
+    folder: u64,
+    pub asks: Vec<Ask>,
+    /// Someone pressed Start and has not pressed Stop.
+    pub on: bool,
+    pub paused: bool,
+    pub problem: String,
+    /// Songs played, oldest first.
+    pub played: Vec<usize>,
+    pub next: Option<usize>,
+    pub blending: Option<f32>,
+    pub now: Option<usize>,
+    /// A folder just chosen in Windows' own window.
+    pub picked: Option<String>,
+    until: Option<f64>,
+    tracks: BTreeMap<usize, Track>,
+    lights: Lights,
+}
+
+impl Dj {
+    /// How many songs have been listened to, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.songs.iter().filter(|s| !matches!(s.state, Listened::NotYet)).count(), self.songs.len())
+    }
+    pub fn ready(&self) -> usize {
+        self.songs.iter().filter(|s| s.facts().is_some()).count()
+    }
+
+    /// Seconds before the next blend starts.
+    pub fn until_blend(&self) -> Option<u32> {
+        self.until.map(|s| s as u32)
+    }
+
+    /// The song and beat for the lights, straight from the mix.
+    pub fn follow(&mut self, mut music: MusicState, audio: AudioState) -> (MusicState, AudioState) {
+        let heard = self.lights.heard.filter(|_| self.now.is_some());
+        let Some((h, track)) = heard.and_then(|h| Some((h, self.tracks.get(&h.id)?.clone()))) else { return (music, audio) };
+        let Some(facts) = self.songs.get(h.id).and_then(|s| s.facts()).cloned() else { return (music, audio) };
+        music.track = Some(Track { playing: !self.paused, ..track });
+        music.problem.clear();
+        // Counters only ever go up, or the lights would see a beat or drop that isn't there.
+        let a = &mut self.lights.audio;
+        (a.beats, a.drops) = (a.beats.max(audio.beats), a.drops.max(audio.drops));
+        (music, self.lights.at(Instant::now(), h, &facts))
+    }
+}
+
+/// Turns the place in the song into what the lights need.
+#[derive(Default)]
+struct Lights {
+    heard: Option<Heard>,
+    audio: AudioState,
+    /// Song and beat last seen.
+    last: (usize, i64),
+    beat_at: Option<Instant>,
+}
+
+/// Beats of build-up before a drop.
+const BUILD: f64 = 16.0;
+
+impl Lights {
+    fn at(&mut self, when: Instant, h: Heard, f: &Facts) -> AudioState {
+        // The sound for `h` may not have reached the speakers yet.
+        let ahead = if when >= h.at { (when - h.at).as_secs_f64().min(1.0) } else { -(h.at - when).as_secs_f64() };
+        let beat = h.beat + ahead * h.beats_per_second;
+        let whole = beat.floor() as i64;
+        let a = &mut self.audio;
+        if self.last != (h.id, whole) {
+            let forward = self.last.0 != h.id || whole > self.last.1;
+            let (level, bass) = f.levels.get(whole.max(0) as usize).copied().unwrap_or_default();
+            // Lights never flash more than three times a second.
+            let rested = self.beat_at.is_none_or(|t| when.saturating_duration_since(t) >= Duration::from_secs_f32(crate::audio::MIN_GAP + 0.01));
+            if forward && rested && level > 12 {
+                a.beats += 1;
+                self.beat_at = Some(when);
+                if f.drops.contains(&(whole.max(0) as u32)) {
+                    a.drops += 1;
+                }
+            }
+            if forward {
+                self.last = (h.id, whole);
+            }
+            // Bass is most of what makes a part feel busy.
+            let near = whole.max(0) as usize;
+            let part = &f.levels[near.min(f.levels.len())..(near + 8).min(f.levels.len())];
+            let loud = part.iter().map(|l| l.0 as f32 / 200.0).sum::<f32>() / part.len().max(1) as f32;
+            let want = if bass || part.iter().filter(|l| l.1).count() > 4 { 0.45 + 0.45 * loud.min(1.1) } else { 0.32 * loud };
+            a.energy += (want.clamp(0.0, 1.0) - a.energy) * 0.3;
+            a.level = level as f32 / 255.0;
+        }
+        let build = f.drops.iter().map(|d| *d as f64 - beat).find(|d| (0.0..=BUILD).contains(d)).map_or(0.0, |d| 1.0 - d / BUILD);
+        let loud = f.levels.get(whole.max(0) as usize).map_or(0.0, |l| l.0 as f32 / 200.0);
+        AudioState {
+            working: true,
+            problem: String::new(),
+            level: (loud * (0.55 + 0.45 * (-(beat.fract() as f32) * 4.0).exp())).clamp(0.0, 1.0),
+            bpm: Some(h.beats_per_second as f32 * 60.0),
+            build: build as f32,
+            ..a.clone()
+        }
+    }
+}
+
+/// Music files in a folder and the folders inside it.
+fn find_music(folder: &Path) -> Vec<PathBuf> {
+    const MOST: usize = 5000;
+    let mut found = vec![];
+    let mut folders = vec![(folder.to_path_buf(), 0)];
+    while let Some((dir, deep)) = folders.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            // Links are left alone, because they can go round in circles.
+            match e.file_type() {
+                Ok(t) if t.is_dir() && deep < 8 => folders.push((path, deep + 1)),
+                Ok(t) if t.is_file() => {
+                    let kind = path.extension().and_then(|x| x.to_str()).unwrap_or_default().to_lowercase();
+                    if decode::KINDS.contains(&kind.as_str()) && !e.file_name().to_string_lossy().starts_with('.') {
+                        found.push(path);
+                    }
+                }
+                _ => {}
+            }
+            if found.len() >= MOST {
+                break;
+            }
+        }
+    }
+    found.sort();
+    found.truncate(MOST);
+    found
+}
+
+/// What was learnt about each file, kept so it is only listened to once.
+#[derive(Default, Serialize, Deserialize)]
+struct Memory {
+    /// Goes up when the way of listening changes.
+    version: u32,
+    songs: BTreeMap<String, (String, String, Facts)>,
+}
+
+const VERSION: u32 = 1;
+
+impl Memory {
+    fn path() -> PathBuf {
+        crate::model::Config::path().with_file_name("songs.json")
+    }
+    fn load(path: &Path) -> Memory {
+        let m: Option<Memory> = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        m.filter(|m| m.version == VERSION).unwrap_or(Memory { version: VERSION, ..Default::default() })
+    }
+    fn save(&self, path: &Path) {
+        let part = path.with_extension("part");
+        let _ = path.parent().map(std::fs::create_dir_all);
+        if let Ok(text) = serde_json::to_vec(self) {
+            let _ = std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, path));
+        }
+    }
+    /// Changes when the file does.
+    fn key(path: &Path) -> String {
+        let m = std::fs::metadata(path).ok();
+        let time = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        format!("{}|{}|{time}", path.display(), m.map_or(0, |m| m.len()))
+    }
+}
+
+/// Reads a file without letting an odd one take the app down.
+fn read(path: &Path, stop: &dyn Fn() -> bool) -> Result<(decode::Song, decode::Tags), String> {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::read(path, stop)));
+    r.unwrap_or_else(|_| Err("could not be read".into()))
+}
+
+/// Listens to every new song in the folder, one at a time.
+pub fn listen(shared: Arc<Shared>) {
+    listen_with(shared, &Memory::path())
+}
+
+fn listen_with(shared: Arc<Shared>, kept: &Path) {
+    let mut memory = Memory::load(kept);
+    let mut unsaved = 0;
+    while !shared.stopping() {
+        let job = {
+            let d = lock(&shared.dj);
+            d.songs.iter().position(|s| matches!(s.state, Listened::NotYet)).map(|i| (d.folder, i, d.songs[i].path.clone()))
+        };
+        let Some((folder, i, path)) = job else {
+            if unsaved > 0 {
+                memory.save(kept);
+                unsaved = 0;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        };
+        let key = Memory::key(&path);
+        let mut learnt = None;
+        let answer = if let Some((title, artist, facts)) = memory.songs.get(&key).cloned() {
+            (Some((title, artist)), Listened::Ready(Arc::new(facts)))
+        } else {
+            let stop = || shared.stopping() || lock(&shared.dj).folder != folder;
+            let r = read(&path, &stop).and_then(|(song, tags)| {
+                let f = std::panic::catch_unwind(|| analyse::analyse(&song)).unwrap_or_else(|_| Err("could not be understood".into()))?;
+                Ok((tags, f))
+            });
+            match r {
+                Ok((t, f)) => {
+                    learnt = Some((key, (t.title.clone(), t.artist.clone(), f.clone())));
+                    (Some((t.title, t.artist)), Listened::Ready(Arc::new(f)))
+                }
+                Err(e) => (None, Listened::No(e)),
+            }
+        };
+        let mut d = lock(&shared.dj);
+        if d.folder == folder && !shared.stopping() {
+            let s = &mut d.songs[i];
+            s.state = answer.1;
+            if let Some(names) = answer.0 {
+                (s.title, s.artist) = names;
+            }
+        }
+        drop(d);
+        if let Some((k, v)) = learnt {
+            memory.songs.insert(k, v);
+            unsaved += 1;
+            if unsaved >= 20 {
+                memory.save(kept);
+                unsaved = 0;
+            }
+        }
+    }
+    if unsaved > 0 {
+        memory.save(kept);
+    }
+}
+
+/// Runs the set: chooses songs, gets them ready and keeps the speakers going.
+pub fn run(shared: Arc<Shared>) {
+    let mixer = Arc::new(Mutex::new(Mixer::default()));
+    let mut speakers: Option<out::Speakers> = None;
+    let mut retry: Option<Instant> = None;
+    let mut folder: Option<String> = None;
+    let mut began = Instant::now();
+    let (mut seed, mut skip) = (0u64, false);
+    let mut bad = 0;
+    while !shared.stopping() {
+        std::thread::sleep(Duration::from_millis(20));
+        let cfg = lock(&shared.cfg).dj.clone();
+        let asks = std::mem::take(&mut lock(&shared.dj).asks);
+        if folder.as_ref() != Some(&cfg.folder) || asks.contains(&Ask::Look) {
+            // Give up the set when the folder changes, because the list does too.
+            let songs: Vec<Entry> = if cfg.folder.is_empty() { vec![] } else { find_music(Path::new(&cfg.folder)) }
+                .into_iter()
+                .map(|path| Entry { title: path.file_stem().unwrap_or_default().to_string_lossy().into(), path, artist: String::new(), state: Listened::NotYet })
+                .collect();
+            *lock(&mixer) = Mixer::default();
+            let mut d = lock(&shared.dj);
+            *d = Dj { songs, folder: d.folder + 1, lights: Lights { audio: d.lights.audio.clone(), ..Default::default() }, ..Default::default() };
+            folder = Some(cfg.folder.clone());
+            speakers = None;
+            continue;
+        }
+        for ask in asks {
+            let mut d = lock(&shared.dj);
+            match ask {
+                Ask::Start if !d.on => {
+                    (d.on, d.played, d.next) = (true, vec![], None);
+                    d.paused = false;
+                    d.problem.clear();
+                    *lock(&mixer) = Mixer::default();
+                    seed = UNIX_EPOCH.elapsed().map_or(1, |t| t.as_nanos() as u64);
+                    (began, skip, bad, retry) = (Instant::now(), false, 0, None);
+                }
+                Ask::Pause if d.on => {
+                    d.paused = !d.paused;
+                    lock(&mixer).paused = d.paused;
+                }
+                Ask::Stop => {
+                    (d.on, d.paused) = (false, false);
+                    lock(&mixer).stop();
+                }
+                Ask::Skip => {
+                    skip = true;
+                    d.paused = false;
+                    lock(&mixer).paused = false;
+                }
+                _ => {}
+            }
+        }
+
+        let (on, busy) = (lock(&shared.dj).on, lock(&mixer).playing().is_some());
+        if !on && !busy {
+            speakers = None;
+        } else if speakers.as_ref().is_none_or(|s| s.lost()) && retry.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+            speakers = None;
+            retry = Some(Instant::now());
+            match out::open(&mixer) {
+                Ok(s) => {
+                    speakers = Some(s);
+                    lock(&shared.dj).problem.clear();
+                }
+                Err(e) => lock(&shared.dj).problem = e,
+            }
+        }
+
+        // Keep the window and lights up to date.
+        let (heard, has_next, until, finished) = {
+            let mut m = lock(&mixer);
+            m.volume = cfg.volume.clamp(0.0, 1.0);
+            let finished = m.take_finished();
+            if skip && m.skip() {
+                skip = false;
+            }
+            (m.heard.filter(|_| m.playing().is_some()), m.has_next(), m.until_blend(), finished)
+        };
+        // Freeing a whole song takes a moment, so it happens away from the speakers.
+        drop(finished);
+        {
+            let mut d = lock(&shared.dj);
+            d.now = heard.map(|h| h.id);
+            d.blending = heard.and_then(|h| h.blend).map(|b| b.1);
+            d.lights.heard = heard;
+            d.until = until;
+            if !has_next && busy {
+                d.next = None;
+            }
+        }
+        if !on || has_next || speakers.is_none() {
+            continue;
+        }
+
+        // Get the next song ready.
+        let (i, path, facts, d_folder) = {
+            let mut d = lock(&shared.dj);
+            let songs: Vec<_> = d.songs.iter().map(|s| s.facts().map(|f| plan::Choice { facts: f, artist: &s.artist })).collect();
+            let minutes = began.elapsed().as_secs_f32() / 60.0;
+            let turn = d.played.len() as u64;
+            let picked = plan::next(&songs, &d.played, cfg.style, minutes, |i| chance(seed ^ turn, i as u64));
+            let Some(i) = picked else {
+                let waiting = d.songs.iter().any(|s| matches!(s.state, Listened::NotYet));
+                if !busy && !waiting {
+                    d.on = false;
+                    d.problem = if d.played.is_empty() { "There are no songs here that can be mixed".into() } else { String::new() };
+                }
+                continue;
+            };
+            d.next = Some(i);
+            (i, d.songs[i].path.clone(), d.songs[i].facts().unwrap().clone(), d.folder)
+        };
+        let stop = || {
+            let d = lock(&shared.dj);
+            shared.stopping() || !d.on || d.asks.contains(&Ask::Stop) || d.asks.contains(&Ask::Look)
+        };
+        match read(&path, &stop) {
+            Ok((song, tags)) => {
+                bad = 0;
+                let track = track_for(i, tags);
+                let mut d = lock(&shared.dj);
+                if d.folder != d_folder || !d.on {
+                    continue;
+                }
+                let keep: Vec<usize> = d.now.into_iter().chain([i]).collect();
+                d.tracks.retain(|k, _| keep.contains(k));
+                d.tracks.insert(i, track);
+                d.played.push(i);
+                let mut m = lock(&mixer);
+                m.queue(Deck::new(i, Arc::new(song), facts), cfg.style.blend(), false);
+            }
+            Err(e) if !stop() => {
+                // Deleted or changed since it was listened to.
+                let mut d = lock(&shared.dj);
+                d.songs[i].state = Listened::No(e);
+                d.next = None;
+                bad += 1;
+                if bad > 20 {
+                    d.on = false;
+                    d.problem = "These songs can't be read any more. Look in the folder again".into();
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    lock(&mixer).stop();
+    std::thread::sleep(Duration::from_millis(200));
+}
+
+/// Shows Windows' own folder chooser. The answer turns up in `Dj::picked`.
+#[cfg(windows)]
+pub fn pick_folder(shared: &Arc<Shared>) {
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::*;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let shared = shared.clone();
+    // Kept as a number, because window handles can't be sent between threads.
+    let owner = unsafe { GetForegroundWindow() }.0 as isize;
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let choose = || -> windows::core::Result<String> {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+            d.Show(Some(windows::Win32::Foundation::HWND(owner as *mut _)))?;
+            let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let text = name.to_string();
+            CoTaskMemFree(Some(name.0 as *const _));
+            Ok(text?)
+        };
+        // An error here is nearly always the person pressing Cancel.
+        if let Ok(folder) = choose() {
+            lock(&shared.dj).picked = Some(folder);
+        }
+        CoUninitialize();
+    });
+}
+
+fn track_for(id: usize, tags: decode::Tags) -> Track {
+    let art = tags.cover.as_deref().and_then(|b| music::read_cover(b, false));
+    let mut t = Track { title: tags.title, artist: tags.artist, playing: true, player: "SongLight DJ".into(), ..Default::default() };
+    t.palette = art.as_ref().and_then(|a| a.1.clone()).unwrap_or_else(|| palette::from_name(&t.key()));
+    t.cover = art.map(|a| Arc::new(a.0));
+    // Far from the numbers other players use.
+    t.cover_id = (1 << 40) + id as u64;
+    t
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use decode::Song;
+
+    /// A made-up dance track: intro, bass, a break, a drop and an outro. Changes come every 16 beats.
+    pub fn made_up(bpm: f64, first: f64, rate: u32, root: f32) -> Song {
+        let beats = 224;
+        let per = 60.0 / bpm;
+        let total = ((first + beats as f64 * per + 1.0) * rate as f64) as usize;
+        let mut noise = 1u32;
+        let frames = (0..total)
+            .map(|i| {
+                let t = i as f64 / rate as f64 - first;
+                noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
+                let n = (noise >> 16) as f32 / 32768.0 - 1.0;
+                let b = t / per;
+                if b < 0.0 || b >= beats as f64 {
+                    return [0, 0];
+                }
+                let since = (b.fract() * per) as f32;
+                let part = b as usize / 16;
+                let (kick, bass) = (part != 6 && part != 7, (2..12).contains(&part) && part != 6 && part != 7);
+                let tone = |f: f32| (t as f32 * f * std::f32::consts::TAU).sin();
+                let mut v = 0.0;
+                if kick {
+                    v += 0.5 * (-since * 18.0).exp() * (std::f32::consts::TAU * (50.0 * since - 12.0 * (-since * 30.0).exp())).sin();
+                }
+                if bass {
+                    v += 0.22 * tone(root / 2.0);
+                }
+                let half = ((b + 0.5).fract() * per) as f32;
+                v += 0.1 * n * (-half * 60.0).exp();
+                for m in [1.0, 1.1892, 1.4983] {
+                    v += 0.05 * tone(root * 2.0 * m);
+                }
+                [(v * 30000.0) as i16; 2]
+            })
+            .collect();
+        Song { rate, frames }
+    }
+
+    #[test]
+    fn the_beat_is_found_exactly() {
+        for (bpm, first, rate) in [(128.0, 0.31, 44100), (122.5, 0.05, 48000), (174.0, 0.2, 44100), (98.0, 1.2, 44100)] {
+            let song = made_up(bpm, first, rate, 110.0);
+            let f = analyse::analyse(&song).unwrap();
+            println!("{bpm} {first}: {} {} steady {} key {} begins {} ends {} bass {}..{} drops {:?} gain {}", f.bpm, f.first, f.steady, f.key_name(), f.begins, f.ends, f.bass_in, f.bass_out, f.drops, f.gain);
+            let ratio = [1.0, 0.5, 2.0].into_iter().find(|k| (f.bpm / bpm / k - 1.0).abs() < 0.0008);
+            assert!(ratio.is_some(), "{bpm} read as {}", f.bpm);
+            assert!(f.steady);
+            if ratio != Some(1.0) {
+                continue;
+            }
+            // Within a hundredth of a second, both early and late in the song.
+            for k in [0.0, 200.0] {
+                let real = first + k * 60.0 / bpm;
+                let off = f.beat(real) - f.beat(real).round();
+                assert!((off * 60.0 / bpm).abs() < 0.012, "{bpm}: beat {k} is {off} out");
+            }
+            // The first beat of the song starts a phrase.
+            assert_eq!(f.beat(first).round() as i64 % 16, 0, "{bpm}");
+            assert_eq!(f.drops.len(), 1, "{bpm}: {:?}", f.drops);
+            assert!((f.time(f.drops[0] as f64) - (first + 128.0 * 60.0 / bpm)).abs() < 0.05);
+            assert_eq!(f.key_name(), "A minor");
+        }
+    }
+
+    /// Plays a mix and returns the sound.
+    fn play(m: &mut Mixer, seconds: f64) -> Vec<[f32; 2]> {
+        let mut out = vec![];
+        for _ in 0..(seconds * 100.0) as usize {
+            let mut part = vec![[0.0; 2]; 441];
+            m.render(&mut part, 44100, Instant::now());
+            out.extend(part);
+        }
+        out
+    }
+
+    fn deck(id: usize, song: &Arc<Song>) -> Deck {
+        Deck::new(id, song.clone(), Arc::new(analyse::analyse(song).unwrap()))
+    }
+
+    #[test]
+    fn two_songs_blend_in_step_and_never_crackle() {
+        let (a, b) = (Arc::new(made_up(128.0, 0.31, 44100, 110.0)), Arc::new(made_up(124.0, 0.7, 48000, 130.8)));
+        let mut m = Mixer::default();
+        m.volume = 1.0;
+        m.queue(deck(0, &a), 32, false);
+        let mut out = play(&mut m, 5.0);
+        m.queue(deck(1, &b), 32, false);
+        let (mut worst, mut in_blend, mut last) = (0.0f64, 0, 0);
+        while m.playing().is_some() && out.len() < 44100 * 300 {
+            out.extend(play(&mut m, 0.01));
+            let h = m.heard.unwrap();
+            assert!(h.id >= last, "never goes back");
+            last = h.id;
+            if let Some((old, new)) = m.pair() {
+                in_blend += 1;
+                assert!((old.speed - 1.0).abs() < 1e-9 && (new.speed - 128.0 / 124.0).abs() < 1e-9);
+                let gap = (old.beat() - new.beat()).rem_euclid(1.0);
+                worst = worst.max(gap.min(1.0 - gap));
+                assert!((old.beat() / 4.0 - new.beat() / 4.0 + 0.01).rem_euclid(1.0) < 0.02, "bars line up too");
+            }
+        }
+        assert!(worst < 0.001, "beats drift {worst} apart");
+        // 32 beats at 128 a minute is 15 seconds.
+        assert!((1450..1550).contains(&in_blend), "{in_blend}");
+        assert!(out.iter().all(|f| f[0].abs() <= 1.0));
+        let jump = out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
+        println!("largest jump {jump}, {} seconds", out.len() / 44100);
+        assert!(jump < 0.45, "a click: {jump}");
+        // No silent gap anywhere in the middle.
+        for (n, s) in out[44100..out.len() - 6 * 44100].chunks(22050).enumerate() {
+            assert!(s.iter().any(|f| f[0].abs() > 0.02), "silent at {}", n as f32 / 2.0 + 1.0);
+        }
+        assert_eq!(m.take_finished().len(), 2);
+    }
+
+    #[test]
+    fn skip_and_stop_work_quickly_and_odd_speeds_just_fade() {
+        let (a, b) = (Arc::new(made_up(128.0, 0.31, 44100, 110.0)), Arc::new(made_up(105.0, 0.2, 44100, 110.0)));
+        let mut m = Mixer::default();
+        assert!(!m.skip(), "nothing to skip to");
+        m.queue(deck(0, &a), 32, false);
+        play(&mut m, 10.0);
+        m.queue(deck(1, &b), 32, false);
+        assert!(m.skip());
+        m.paused = true;
+        play(&mut m, 1.0);
+        let held = m.heard.unwrap();
+        assert!(play(&mut m, 2.0).iter().all(|f| f[0] == 0.0), "silent while paused");
+        assert_eq!((m.heard.unwrap().beat, held.beats_per_second), (held.beat, 0.0), "and keeps its place");
+        m.paused = false;
+        play(&mut m, 8.0);
+        assert_eq!(m.heard.unwrap().id, 1, "the new song has taken over");
+        assert_eq!(m.playing().unwrap().speed, 1.0, "too far apart to match");
+        m.stop();
+        let out = play(&mut m, 4.0);
+        assert!(m.playing().is_none());
+        assert!(out.last().unwrap()[0].abs() < 1e-6);
+    }
+
+    #[test]
+    fn lights_follow_the_mix_and_know_a_drop_is_coming() {
+        let facts = analyse::analyse(&made_up(128.0, 0.31, 44100, 110.0)).unwrap();
+        let (mut l, start) = (Lights::default(), Instant::now());
+        let (mut builds, mut dropped, mut quickest, mut last) = (vec![], vec![], f32::MAX, (0, -1.0f32));
+        for i in 0..100 * 40 {
+            let t = i as f32 / 40.0;
+            let h = Heard { id: 0, beat: facts.beat(t as f64), beats_per_second: 128.0 / 60.0, at: start + Duration::from_secs_f32(t), blend: None };
+            let a = l.at(h.at, h, &facts);
+            if a.beats > last.0 {
+                quickest = quickest.min(t - last.1);
+                last = (a.beats, t);
+            }
+            if a.build > 0.0 {
+                builds.push(h.beat);
+            }
+            if a.drops as usize > dropped.len() {
+                dropped.push(h.beat);
+            }
+        }
+        assert!((205..=213).contains(&last.0), "{} beats", last.0);
+        assert!(quickest >= crate::audio::MIN_GAP, "{quickest}");
+        assert_eq!(dropped.len(), 1);
+        assert!((dropped[0] - 128.0).abs() < 0.1);
+        assert!(builds[0] > 111.9 && *builds.last().unwrap() < 128.0);
+    }
+
+    #[test]
+    fn a_song_that_changes_speed_is_not_beat_matched() {
+        // Slows by a twentieth from start to finish, like a band without a click.
+        let even = made_up(120.0, 0.2, 44100, 110.0);
+        let n = even.frames.len() as f64;
+        let frames = (0..even.frames.len()).map(|i| even.frames[((i as f64) * (0.95 + 0.05 * i as f64 / n)) as usize]).collect();
+        let f = analyse::analyse(&Song { rate: 44100, frames }).unwrap();
+        assert!(!f.steady, "{}", f.bpm);
+    }
+
+    #[test]
+    fn a_whole_set_from_a_folder() {
+        let dir = std::env::temp_dir().join(format!("songlight-dj-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("more")).unwrap();
+        for (name, bpm) in [("One - First.wav", 126.0), ("more/Two - Second.wav", 128.0)] {
+            let song = made_up(bpm, 0.2, 22050, 110.0);
+            let data: Vec<u8> = song.frames.iter().flat_map(|f| f[0].to_le_bytes()).collect();
+            let mut b = b"RIFF".to_vec();
+            b.extend((36 + data.len() as u32).to_le_bytes());
+            b.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+            b.extend(22050u32.to_le_bytes());
+            b.extend(44100u32.to_le_bytes());
+            b.extend(b"\x02\0\x10\0data");
+            b.extend((data.len() as u32).to_le_bytes());
+            b.extend(data);
+            std::fs::write(dir.join(name), b).unwrap();
+        }
+        std::fs::write(dir.join("broken.mp3"), b"not music").unwrap();
+        let mut cfg = crate::model::Config::default();
+        cfg.dj.folder = dir.to_string_lossy().into();
+        let shared = Shared::new(cfg);
+        let (a, b, kept) = (shared.clone(), shared.clone(), dir.join("songs.json"));
+        let threads = [std::thread::spawn(move || listen_with(a, &kept)), std::thread::spawn(move || run(b))];
+        let wait = |what: &str, ok: &dyn Fn(&Dj) -> bool| {
+            let t = Instant::now();
+            while !ok(&lock(&shared.dj)) {
+                assert!(t.elapsed() < Duration::from_secs(40), "waited too long for {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        wait("listening", &|d| d.progress() == (3, 3));
+        assert_eq!(lock(&shared.dj).ready(), 2);
+        lock(&shared.dj).asks.push(Ask::Start);
+        // A computer without speakers can go no further.
+        std::thread::sleep(Duration::from_millis(500));
+        if lock(&shared.dj).problem.is_empty() {
+            wait("the first song", &|d| d.now.is_some() && d.until_blend().is_some());
+            let first = lock(&shared.dj).now;
+            let (m, a) = shared.now();
+            assert!(["First", "Second"].contains(&m.track.unwrap().title.as_str()));
+            assert!(a.bpm.is_some_and(|b| (125.0..129.0).contains(&b)));
+            lock(&shared.dj).asks.push(Ask::Skip);
+            wait("the blend", &|d| d.now.is_some() && d.now != first);
+        }
+        lock(&shared.dj).asks.push(Ask::Stop);
+        wait("the end", &|d| d.now.is_none() && !d.on);
+        shared.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(Memory::load(&dir.join("songs.json")).songs.len(), 2, "not listened to again next time");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

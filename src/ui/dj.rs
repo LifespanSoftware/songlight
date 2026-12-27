@@ -1,0 +1,280 @@
+//! The DJ page: mixes the person's own music, or fills a Spotify playlist.
+use super::*;
+#[cfg(windows)]
+use songlight::dj;
+use songlight::dj::{plan::Style, Ask, Listened};
+use songlight::spotify;
+
+impl App {
+    pub fn dj_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        heading(ui, "DJ", "Mixes the music files on this PC into one long set, matching the beats, with the lights in step.");
+        {
+            let mut d = lock(&self.shared.dj);
+            if let Some(f) = d.picked.take() {
+                cfg.dj.folder = f;
+            }
+        }
+        // A folder can also be dropped onto the window.
+        let dropped = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| p.is_absolute()));
+        if let Some(p) = dropped {
+            let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
+            cfg.dj.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into());
+        }
+
+        ui.horizontal(|ui| {
+            for s in Style::ALL {
+                if choice(ui, cfg.dj.style == s, s.label()).on_hover_text(s.hint()).clicked() {
+                    cfg.dj.style = s;
+                }
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(RichText::new(cfg.dj.style.hint()).color(MUTED));
+        ui.add_space(18.0);
+        self.own_music(ui, cfg);
+        ui.add_space(26.0);
+        self.spotify_playlist(ui, cfg);
+    }
+
+    fn own_music(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        ui.label(RichText::new("Your music").size(18.0));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            #[cfg(windows)]
+            {
+                let text = if cfg.dj.folder.is_empty() { "Choose a music folder" } else { "Change folder" };
+                if ui.add(Button::new(text).min_size(vec2(0.0, 34.0))).clicked() {
+                    dj::pick_folder(&self.shared);
+                }
+                if !cfg.dj.folder.is_empty() {
+                    ui.add(Label::new(RichText::new(&cfg.dj.folder).color(MUTED)).truncate());
+                }
+            }
+            #[cfg(not(windows))]
+            ui.add(TextEdit::singleline(&mut cfg.dj.folder).hint_text("Music folder").desired_width(400.0));
+        });
+        if cfg.dj.folder.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Works with MP3, FLAC, WAV, M4A, AAC and OGG files. Your files are only read, never changed. Songs bought from most shops work. Downloads inside Spotify and other streaming apps are locked, so they can't be used.").color(MUTED));
+            return;
+        }
+        ui.add_space(10.0);
+
+        let (paused, playing, on, problem, (heard, all), ready) = {
+            let d = lock(&self.shared.dj);
+            (d.paused, d.now, d.on, d.problem.clone(), d.progress(), d.ready())
+        };
+        // Spotify's rules don't allow its music to overlap with anything else.
+        let spotify = lock(&self.shared.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
+        let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
+
+        ui.horizontal(|ui| {
+            if on {
+                if ui.add_enabled(playing.is_some(), Button::new(if paused { "Play" } else { "Pause" }).min_size(vec2(80.0, 38.0))).clicked() {
+                    ask(Ask::Pause);
+                }
+                let skip = ui.add_enabled(playing.is_some(), Button::new("Next song").min_size(vec2(100.0, 38.0)));
+                if skip.on_hover_text("Blend into the next song now").clicked() {
+                    ask(Ask::Skip);
+                }
+                if ui.add(Button::new("Stop").min_size(vec2(80.0, 38.0))).clicked() {
+                    ask(Ask::Stop);
+                }
+            } else {
+                let b = Button::new(RichText::new("Start the mix").color(ROOM)).fill(TEXT).min_size(vec2(130.0, 38.0));
+                if ui.add_enabled(ready >= 2 && !spotify, b).clicked() {
+                    if cfg.mode == Mode::Colour {
+                        cfg.mode = Mode::Auto;
+                    }
+                    ask(Ask::Start);
+                }
+            }
+            ui.add_space(12.0);
+            slider(ui, "Volume", &mut cfg.dj.volume);
+        });
+        ui.add_space(6.0);
+        let (text, colour) = if !problem.is_empty() {
+            (problem, WARN)
+        } else if spotify {
+            (if on { "Spotify is playing at the same time. Pause it there".into() } else { "Pause Spotify first".into() }, WARN)
+        } else if all == 0 {
+            ("No music files were found in that folder".into(), WARN)
+        } else if heard < all {
+            let start = if ready >= 2 && !on { ". You can start now, and more songs join as they're ready" } else { "" };
+            (format!("Listening to your songs: {heard} of {all} done{start}"), MUTED)
+        } else if ready < 2 {
+            ("At least two songs are needed".into(), WARN)
+        } else {
+            (format!("{ready} songs ready"), MUTED)
+        };
+        ui.label(RichText::new(text).color(colour));
+        if heard < all {
+            let (r, _) = ui.allocate_exact_size(vec2(320.0, 4.0), Sense::hover());
+            ui.painter().rect_filled(r, 2.0, CONTROL);
+            let mut done = r;
+            done.set_width(r.width() * heard as f32 / all.max(1) as f32);
+            ui.painter().rect_filled(done, 2.0, TEXT);
+        }
+        ui.add_space(12.0);
+        self.now_and_next(ui);
+
+        CollapsingHeader::new(format!("Songs ({all})")).id_salt("dj songs").show(ui, |ui| {
+            if ui.button("Look again").on_hover_text("Finds songs added since. Stops the mix").clicked() {
+                ask(Ask::Look);
+            }
+            ui.add_space(4.0);
+            let d = lock(&self.shared.dj);
+            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show_rows(ui, 22.0, d.songs.len(), |ui, rows| {
+                for (i, s) in d.songs[rows.clone()].iter().enumerate().map(|(k, s)| (k + rows.start, s)) {
+                    ui.horizontal(|ui| {
+                        ui.set_height(22.0);
+                        let w = ui.available_width();
+                        let name = if s.artist.is_empty() { s.title.clone() } else { format!("{}, {}", s.title, s.artist) };
+                        let now = d.now == Some(i);
+                        let colour = if now || matches!(s.state, Listened::Ready(_)) { TEXT } else { MUTED };
+                        ui.allocate_ui_with_layout(vec2(w * 0.55, 22.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.set_min_width(w * 0.55);
+                            ui.add(Label::new(RichText::new(name).color(colour)).truncate());
+                        });
+                        let about = match &s.state {
+                            _ if now => "Playing".into(),
+                            Listened::NotYet => "Not listened to yet".into(),
+                            Listened::No(why) => format!("Left out: it {why}"),
+                            Listened::Ready(f) => format!("{:.0} BPM, {}{}", f.bpm, f.key_name(), if f.steady { "" } else { ", changes speed" }),
+                        };
+                        ui.add(Label::new(RichText::new(about).color(MUTED)).truncate());
+                    });
+                }
+            });
+        });
+    }
+
+    fn now_and_next(&self, ui: &mut Ui) {
+        let d = lock(&self.shared.dj);
+        let Some(now) = d.now.and_then(|i| d.songs.get(i)) else {
+            if d.on {
+                ui.label(RichText::new("Getting the first song ready").color(MUTED));
+                ui.add_space(12.0);
+            }
+            return;
+        };
+        Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let line = |ui: &mut Ui, label: &str, title: &str, artist: &str, size: f32| {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(vec2(56.0, 20.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(56.0);
+                        ui.label(RichText::new(label).color(MUTED));
+                    });
+                    ui.label(RichText::new(title).size(size));
+                    ui.add(Label::new(RichText::new(artist).color(MUTED)).truncate());
+                });
+            };
+            line(ui, "Now", &now.title, &now.artist, 19.0);
+            let next = d.next.filter(|n| Some(*n) != d.now).and_then(|i| d.songs.get(i));
+            match next {
+                Some(n) => line(ui, "Next", &n.title, &n.artist, 15.0),
+                None if d.on => line(ui, "Next", "", "Choosing", 15.0),
+                None => {}
+            }
+            let doing = match (d.on, d.blending) {
+                (false, _) => "Fading out".to_string(),
+                _ if d.paused => "Paused".to_string(),
+                (_, Some(p)) => format!("Blending, {:.0}%", p * 100.0),
+                _ => d.until_blend().map_or(String::new(), |s| format!("Next blend in {}:{:02}", s / 60, s % 60)),
+            };
+            ui.label(RichText::new(doing).size(13.0).color(MUTED));
+        });
+        ui.add_space(12.0);
+    }
+
+    fn spotify_playlist(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        ui.label(RichText::new("Spotify playlist").size(18.0));
+        ui.label(RichText::new("Fills a new private playlist in your Spotify account with songs for the style above. Spotify plays it, and the lights follow it as usual. Spotify doesn't let other apps mix its music, so the songs aren't blended by SongLight.").color(MUTED));
+        ui.add_space(10.0);
+        let s = &mut cfg.dj.spotify;
+        let ok = spotify::valid_id(&s.client_id);
+        CollapsingHeader::new(if ok { "Your Spotify connection" } else { "Set up Spotify (once, about five minutes)" }).id_salt("spotify setup").default_open(false).show(ui, |ui| {
+            ui.label(RichText::new("You need Spotify Premium. Spotify asks each person to make their own free key, called a client ID.").color(MUTED));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("1. Sign in to");
+                ui.hyperlink_to("Spotify's developer page", spotify::DASHBOARD);
+                ui.label("and choose Create app. Any name and description will do.");
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("2. For Redirect URI, add");
+                ui.label(RichText::new(spotify::REDIRECT).monospace());
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(spotify::REDIRECT.into());
+                }
+            });
+            ui.label("3. Tick Web API, agree to Spotify's terms, and save.");
+            ui.horizontal(|ui| {
+                ui.label("4. Copy the Client ID here:");
+                ui.add(TextEdit::singleline(&mut s.client_id).desired_width(290.0));
+            });
+            if !s.client_id.trim().is_empty() && !spotify::valid_id(&s.client_id) {
+                ui.label(RichText::new("A client ID has 32 letters and numbers").color(WARN));
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Never paste the Client secret here. SongLight doesn't need it.").color(MUTED));
+        });
+        if !ok {
+            return;
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Length").color(MUTED));
+            for h in [1.0, 2.0, 4.0] {
+                let name = if h == 1.0 { "1 hour".into() } else { format!("{h:.0} hours") };
+                if choice(ui, s.hours == h, &name).clicked() {
+                    s.hours = h;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Include artists").color(MUTED));
+            ui.add(TextEdit::singleline(&mut s.artists).hint_text("Optional, with commas between").desired_width(360.0));
+        });
+        ui.add_space(8.0);
+        let (phase, busy, open) = {
+            let mut st = lock(&self.shared.spotify);
+            (st.phase.clone(), st.busy(), st.open.take())
+        };
+        if let Some(url) = open {
+            ui.ctx().open_url(OpenUrl::new_tab(url));
+        }
+        ui.horizontal(|ui| {
+            if busy {
+                if ui.add(Button::new("Cancel").min_size(vec2(80.0, 34.0))).clicked() {
+                    lock(&self.shared.spotify).cancel();
+                }
+            } else if ui.add(Button::new("Make playlist").min_size(vec2(120.0, 34.0))).clicked() {
+                spotify::make(&self.shared, cfg.dj.style, &cfg.dj.spotify);
+            }
+            match phase {
+                spotify::Phase::Idle => {}
+                spotify::Phase::SignIn => {
+                    ui.label(RichText::new("Say yes to Spotify in your browser").color(MUTED));
+                }
+                spotify::Phase::Searching => {
+                    ui.label(RichText::new("Choosing songs").color(MUTED));
+                }
+                spotify::Phase::Made(name, n, url) => {
+                    ui.label(format!("{name} is ready, with {n} songs."));
+                    if ui.button("Open it in Spotify").clicked() {
+                        let id = url.rsplit('/').next().unwrap_or_default();
+                        if !songlight::music::open_spotify(&format!("spotify:playlist:{id}")) {
+                            ui.ctx().open_url(OpenUrl::new_tab(url));
+                        }
+                    }
+                }
+                spotify::Phase::Failed(e) => {
+                    ui.label(RichText::new(e).color(WARN));
+                }
+            }
+        });
+    }
+}

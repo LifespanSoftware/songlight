@@ -1,3 +1,4 @@
+mod dj;
 mod setup;
 
 use eframe::egui::{self, *};
@@ -21,6 +22,7 @@ const WARN: Color32 = Color32::from_rgb(255, 168, 92);
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
     Show,
+    Dj,
     Lights,
     Connection,
     Phone,
@@ -115,6 +117,7 @@ impl App {
             .show(ui, |ui| self.bar(ui, live));
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
             Page::Show => self.show_page(ui, cfg, live, music, audio),
+            Page::Dj => page(ui, |ui| self.dj_page(ui, cfg)),
             Page::Lights => page(ui, |ui| self.lights_page(ui, cfg)),
             Page::Connection => page(ui, |ui| self.connection_page(ui, cfg, live, music)),
             Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
@@ -124,7 +127,7 @@ impl App {
 
     fn bar(&mut self, ui: &mut Ui, live: &Live) {
         ui.horizontal(|ui| {
-            for (p, name) in [(Page::Show, "Show"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
+            for (p, name) in [(Page::Show, "Show"), (Page::Dj, "DJ"), (Page::Lights, "Lights"), (Page::Connection, "Connection"), (Page::Phone, "Phone"), (Page::About, "About")] {
                 if choice(ui, self.page == p, name).clicked() {
                     self.page = p;
                 }
@@ -299,6 +302,17 @@ impl App {
                 ui.label(RichText::new(format!("Play a song in {from} on this PC and its colours appear here. Until then the lights hold your Colour setting.")).color(MUTED));
                 ui.add_space(8.0);
                 follow_picker(ui, cfg, music, 200.0);
+                if cfg!(windows) && !matches!(cfg.follow, Follow::Only { .. }) {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Open Spotify").clicked() && !songlight::music::open_spotify("spotify:") {
+                            ui.ctx().open_url(OpenUrl::new_tab("https://open.spotify.com/"));
+                        }
+                        if ui.button("Mix my own music").clicked() {
+                            self.page = Page::Dj;
+                        }
+                    });
+                }
             } else {
                 ui.label(RichText::new(&music.problem).color(WARN));
             }
@@ -328,6 +342,7 @@ impl App {
                 let from = if track.playing { track.player.clone() } else { format!("{}, paused", track.player) };
                 ui.add(Label::new(RichText::new(from).size(13.0).color(MUTED)).truncate());
                 ui.add_space(8.0);
+                self.player_buttons(ui, track.playing);
                 let key = track.key();
                 let mut colours = cfg.songs.get(&key).unwrap_or(&track.palette).clone();
                 let shown = colours.clone();
@@ -361,6 +376,28 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Play, pause and skip for whatever is playing on this PC.
+    fn player_buttons(&self, ui: &mut Ui, playing: bool) {
+        use songlight::music::Control;
+        let dj = lock(&self.shared.dj).on;
+        if !dj && lock(&self.shared.remote).has_song() {
+            return;
+        }
+        ui.horizontal(|ui| {
+            let mut button = |text: &str, c: Control| {
+                if ui.add(Button::new(text).min_size(vec2(64.0, 34.0))).clicked() {
+                    self.shared.control(c);
+                }
+            };
+            if !dj {
+                button("Back", Control::Previous);
+            }
+            button(if playing { "Pause" } else { "Play" }, Control::PlayPause);
+            button("Next", Control::Next);
+        });
+        ui.add_space(8.0);
     }
 
     fn colour_controls(&mut self, ui: &mut Ui, cfg: &mut Config) {

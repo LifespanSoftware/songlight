@@ -12,6 +12,11 @@ START
 LIGHT SHOWS
 On Show, press Light shows and pick one. They run with or without music.
 
+DJ
+On DJ, choose a folder of music files and press Start the mix. SongLight blends
+the songs into one long set, with the lights in step. It can also fill a
+playlist in your Spotify account.
+
 CONNECT YOUR LIGHTS
 SongLight guides you the first time it opens. To see the guide again, press
 Set up step by step on Lights. To do it yourself:

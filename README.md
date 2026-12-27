@@ -20,6 +20,12 @@ The app isn't code-signed yet, so Chrome or Windows may warn about it or block t
 
 SongLight is new. If your adapter or lights don't behave, please [open an issue](https://github.com/LifespanSoftware/songlight/issues).
 
+## DJ
+
+On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and press **Start the mix**. SongLight listens to each song once to learn its speed, key and shape, then plays them as one long set with the beats matched and the lights in step. Your files are only read, and nothing about them leaves the PC.
+
+DJ can also fill a private Spotify playlist. Spotify plays it, because its rules don't let other apps mix its music. You need Premium and your own free client ID from [Spotify's developer page](https://developer.spotify.com/dashboard); the page walks you through it. You sign in through your browser, SongLight may only change playlists, and it forgets the sign-in when it closes.
+
 ## Phone app
 
 1. In SongLight on the PC, open **Phone** and turn on **Let paired phones control the lights**. If Windows asks about network access, allow private networks.
