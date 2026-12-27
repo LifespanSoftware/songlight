@@ -7,6 +7,7 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 - **Automatic mode** takes colours from each song's cover and moves the lights to the beat. No sign-in or key is needed.
 - **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
 - **Colour mode** sets all the lights, or one at a time.
+- **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
 - **Any mix of lights**, from 3 channels up, on one 512-channel DMX universe.
 - **Works with** Open DMX USB, Enttec DMX USB Pro, Art-Net and sACN.
 
@@ -15,6 +16,16 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 Download `SongLight-Setup.exe` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest) and open it. It needs 64-bit Windows 10 (version 1809 or later) or Windows 11, and no administrator password. The app isn't code-signed yet, so Windows may show a warning.
 
 SongLight is new. If your adapter or lights don't behave, please [open an issue](https://github.com/LifespanSoftware/songlight/issues).
+
+## Phone app
+
+1. In SongLight on the PC, open **Phone** and turn on **Let paired phones control the lights**. If Windows asks about network access, allow private networks.
+2. On an Android phone (8 or later), download `SongLight-Android.apk` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest) and open it. Android asks you to allow installs from your browser first.
+3. With the phone on the same Wi-Fi, choose the PC and type the six-digit code it shows.
+
+To follow the phone's music, turn on **Lights follow what this phone plays**. Android needs notification access for that, because it is the only way an app can see the current song. SongLight never reads notifications. The beat comes from the phone's microphone: the phone works out how loud the sound is and sends only that.
+
+Pairing uses SPAKE2, so nobody listening on the network can work out the code, and five wrong tries cancel it. Everything after that is encrypted with AES-256-GCM. The PC only answers devices on private networks, only while the switch is on, and you can remove a phone at any time.
 
 ## How it hears the music
 
@@ -34,6 +45,8 @@ With your own [Rust](https://rustup.rs):
 cargo test --workspace
 cargo run
 ```
+
+The Android app is plain Java with no libraries. `android/build.sh` builds it with the Android SDK, `android/test.sh` tests its connection against the real connector, and `android/emulator-test.sh` tries the whole app on an emulator.
 
 ## Versions and releases
 

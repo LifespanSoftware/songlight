@@ -43,7 +43,20 @@ itself. A runner shared with private projects deserves extra care: see step 1.
 
 Don't share the runner's token. It is only for that one setup.
 
-## 4. Try it
+## 4. The Android signing key
+
+The Android app is built and tested on GitHub's machines, then signed on the
+runner PC. The first release makes the key there, in `_work/_tool/songlight-signing`.
+It never goes to GitHub.
+
+**Copy that folder somewhere safe.** Phones only accept updates signed with the same
+key, so losing it means everyone has to uninstall and start again. Anyone who has it
+could make a fake update, so keep the copy private.
+
+`android/certificate.txt` holds the key's public fingerprint. A release stops if the
+app was signed with anything else.
+
+## 5. Try it
 
 Open **Actions > Release > Run workflow**. It also runs by itself at 22:41 UTC
 every day. If the newest version is already released, it stops without doing

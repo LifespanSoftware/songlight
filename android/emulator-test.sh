@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9]* | grep -v rc | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[6-9]* | sort -V | tail -1)
+platform=$(ls -d "$ANDROID_HOME"/platforms/android-36* | sort -V | tail -1)
 app=com.lifespansoftware.songlight
 mkdir -p out/shots out/player
 

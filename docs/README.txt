@@ -19,6 +19,11 @@ CONNECT YOUR LIGHTS
    and change the order. If it stays dark, its dimmer or strobe channel may
    need a different Fixed value.
 
+CONTROL IT FROM AN ANDROID PHONE
+1. Open Phone, turn it on, and allow private networks if Windows asks.
+2. Install SongLight-Android.apk on the phone from the releases page below.
+3. On the same Wi-Fi, choose this PC in the app and type the code shown.
+
 GOOD TO KNOW
 - Change a colour under a song and it is kept for that song.
 - To follow another music app, choose it under Follow on Connection.

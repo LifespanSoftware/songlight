@@ -16,6 +16,10 @@ day at most: every change made on the same day goes under that day's version.
 
 - Play something in another player with Spotify open, then choose Whatever is playing under Follow on Connection: the lights change to that player's colours.
 - Choose Only for one app, then play a song in a different one: the lights ignore it.
+- Open Phone on the PC, turn it on and press Pair a phone. In the Android app, choose the PC and type the code: it connects, and the PC lists the phone as Connected.
+- On the phone, choose Colour and drag across the colours: the lights follow your finger.
+- On the phone, turn on Lights follow what this phone plays, then play a song: its title and colours appear on the PC. Turn the screen off and skip: the lights still change.
+- On the PC, press Remove beside the phone: the app says it needs pairing again.
 
 ## [0.1.0] - 2026-12-26
 

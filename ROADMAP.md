@@ -5,13 +5,6 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 
 ## Next
 
-- **Android app to control the lights over Wi-Fi.** The PC with the USB DMX adapter does the lights; the phone tells it what to do.
-  - Pair once by typing a short code shown on the PC, or scanning its QR code. The code expires after a few minutes, wrong tries are limited, and each phone can be removed on the PC. Off until switched on, and only on the home network.
-  - Control colour, brightness, effects and blackout from the phone.
-  - Follow the song playing on the phone: its title and cover come from Android's media controls, for Spotify and most other players.
-  - Hear the beat through the phone's microphone, or the PC's when the speaker is near it. Spotify doesn't let other Android apps read its sound directly.
-  - Signed releases of the Android app next to the Windows ones.
-
 - **Sign the installer and app**, so Windows stops showing a SmartScreen warning and updates prove who made them. Needs a code-signing certificate, kept outside this repository.
 - **Try it on more hardware** and list the adapters and lights known to work.
 
@@ -49,3 +42,12 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Undo.
 - A live view of the DMX channel values, to help with setting up.
 - More languages.
+
+## Android app
+
+- Let the PC's own microphone find the beat for music played on the phone.
+- Scan a QR code instead of typing the pairing code.
+- Tell people when a new version of the app is out.
+- Edit a song's colours from the phone.
+- Quick Settings tile for Blackout.
+- An iPhone version. Apple doesn't let apps see what Spotify is playing, so it could only control the lights.
