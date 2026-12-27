@@ -6,6 +6,7 @@ pub mod out;
 pub mod plan;
 
 use crate::audio::AudioState;
+use crate::jellyfin::{self, Fail};
 use crate::music::{self, MusicState, Track};
 use crate::shows::chance;
 use crate::{lock, palette, Shared};
@@ -21,24 +22,52 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub from: From,
     /// Where the music is. Empty until someone chooses.
     pub folder: String,
     pub style: Style,
     /// 0 to 1.
     pub volume: f32,
     pub spotify: crate::spotify::Settings,
+    pub jellyfin: jellyfin::Settings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { folder: String::new(), style: Style::default(), volume: 0.8, spotify: Default::default() }
+        Settings { from: From::Folder, folder: String::new(), style: Style::default(), volume: 0.8, spotify: Default::default(), jellyfin: Default::default() }
     }
 }
 
-/// One music file.
+/// Where the music comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum From {
+    #[default]
+    Folder,
+    Jellyfin,
+}
+
+impl Settings {
+    /// Names what was chosen, and changes when the list of songs would. Empty until something is.
+    pub fn source(&self) -> String {
+        match self.from {
+            From::Folder if self.folder.is_empty() => String::new(),
+            From::Folder => format!("folder|{}", self.folder),
+            From::Jellyfin => self.jellyfin.source(),
+        }
+    }
+}
+
+/// Where one song is.
+#[derive(Clone)]
+pub enum Place {
+    File(PathBuf),
+    Jellyfin(jellyfin::Song),
+}
+
+/// One song.
 #[derive(Clone)]
 pub struct Entry {
-    pub path: PathBuf,
+    pub place: Place,
     pub title: String,
     pub artist: String,
     pub state: Listened,
@@ -80,6 +109,10 @@ pub struct Dj {
     pub on: bool,
     pub paused: bool,
     pub problem: String,
+    /// Waiting for the list of songs.
+    pub finding: bool,
+    /// The server can't be reached just now.
+    pub away: String,
     /// Songs played, oldest first.
     pub played: Vec<usize>,
     pub next: Option<usize>,
@@ -231,17 +264,50 @@ impl Memory {
         }
     }
     /// Changes when the file does.
-    fn key(path: &Path) -> String {
+    fn key(place: &Place) -> String {
+        let path = match place {
+            Place::File(p) => p,
+            Place::Jellyfin(s) => return format!("jellyfin|{}|{}", s.id, s.version),
+        };
         let m = std::fs::metadata(path).ok();
         let time = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
         format!("{}|{}|{time}", path.display(), m.map_or(0, |m| m.len()))
     }
 }
 
-/// Reads a file without letting an odd one take the app down.
-fn read(path: &Path, stop: &dyn Fn() -> bool) -> Result<(decode::Song, decode::Tags), String> {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::read(path, stop)));
-    r.unwrap_or_else(|_| Err("could not be read".into()))
+/// Reads a song without letting an odd one take the app down.
+fn read(shared: &Shared, place: &Place, stop: &dyn Fn() -> bool) -> Result<(decode::Song, decode::Tags), Fail> {
+    let safely = |f: &mut dyn FnMut() -> Result<(decode::Song, decode::Tags), String>| {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        r.unwrap_or_else(|_| Err("could not be read".into())).map_err(Fail::Song)
+    };
+    match place {
+        Place::File(path) => safely(&mut || decode::read(path, stop)),
+        Place::Jellyfin(s) => {
+            let server = lock(&shared.cfg).dj.jellyfin.clone();
+            let (bytes, kind) = jellyfin::fetch(&server, s, stop)?;
+            let mut bytes = Some(bytes);
+            let (song, mut tags) = safely(&mut || decode::read_from(Box::new(std::io::Cursor::new(bytes.take().unwrap_or_default())), &kind, stop))?;
+            // The server knows best, and its songs may have no tags.
+            (tags.title, tags.artist) = (s.title.clone(), s.artist.clone());
+            Ok((song, tags))
+        }
+    }
+}
+
+/// Makes the list of songs for whatever was chosen.
+fn find(cfg: &Settings, stop: &dyn Fn() -> bool) -> Result<Vec<Entry>, String> {
+    if cfg.source().is_empty() {
+        return Ok(vec![]);
+    }
+    let new = |title: String, artist: String, place| Entry { place, title, artist, state: Listened::NotYet };
+    Ok(match cfg.from {
+        From::Folder => {
+            let name = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().into();
+            find_music(Path::new(&cfg.folder)).into_iter().map(|p| new(name(&p), String::new(), Place::File(p))).collect()
+        }
+        From::Jellyfin => jellyfin::songs(&cfg.jellyfin, stop)?.into_iter().map(|s| new(s.title.clone(), s.artist.clone(), Place::Jellyfin(s))).collect(),
+    })
 }
 
 /// Listens to every new song in the folder, one at a time.
@@ -255,9 +321,9 @@ fn listen_with(shared: Arc<Shared>, kept: &Path) {
     while !shared.stopping() {
         let job = {
             let d = lock(&shared.dj);
-            d.songs.iter().position(|s| matches!(s.state, Listened::NotYet)).map(|i| (d.folder, i, d.songs[i].path.clone()))
+            d.songs.iter().position(|s| matches!(s.state, Listened::NotYet)).map(|i| (d.folder, i, d.songs[i].place.clone()))
         };
-        let Some((folder, i, path)) = job else {
+        let Some((folder, i, place)) = job else {
             if unsaved > 0 {
                 memory.save(kept);
                 unsaved = 0;
@@ -265,14 +331,14 @@ fn listen_with(shared: Arc<Shared>, kept: &Path) {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         };
-        let key = Memory::key(&path);
+        let key = Memory::key(&place);
         let mut learnt = None;
         let answer = if let Some((title, artist, facts)) = memory.songs.get(&key).cloned() {
             (Some((title, artist)), Listened::Ready(Arc::new(facts)))
         } else {
             let stop = || shared.stopping() || lock(&shared.dj).folder != folder;
-            let r = read(&path, &stop).and_then(|(song, tags)| {
-                let f = std::panic::catch_unwind(|| analyse::analyse(&song)).unwrap_or_else(|_| Err("could not be understood".into()))?;
+            let r = read(&shared, &place, &stop).and_then(|(song, tags)| {
+                let f = std::panic::catch_unwind(|| analyse::analyse(&song)).unwrap_or_else(|_| Err("could not be understood".into())).map_err(Fail::Song)?;
                 Ok((tags, f))
             });
             match r {
@@ -280,14 +346,28 @@ fn listen_with(shared: Arc<Shared>, kept: &Path) {
                     learnt = Some((key, (t.title.clone(), t.artist.clone(), f.clone())));
                     (Some((t.title, t.artist)), Listened::Ready(Arc::new(f)))
                 }
-                Err(e) => (None, Listened::No(e)),
+                Err(Fail::Song(e)) => (None, Listened::No(e)),
+                Err(Fail::Away(e)) => {
+                    // The songs are fine, so wait for the server and carry on.
+                    if !stop() {
+                        lock(&shared.dj).away = e;
+                    }
+                    let t = Instant::now();
+                    while !stop() && t.elapsed() < Duration::from_secs(10) {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    continue;
+                }
             }
         };
         let mut d = lock(&shared.dj);
         if d.folder == folder && !shared.stopping() {
+            if learnt.is_some() {
+                d.away.clear();
+            }
             let s = &mut d.songs[i];
             s.state = answer.1;
-            if let Some(names) = answer.0 {
+            if let (Some(names), Place::File(_)) = (answer.0, &s.place) {
                 (s.title, s.artist) = names;
             }
         }
@@ -311,7 +391,8 @@ pub fn run(shared: Arc<Shared>) {
     let mixer = Arc::new(Mutex::new(Mixer::default()));
     let mut speakers: Option<out::Speakers> = None;
     let mut retry: Option<Instant> = None;
-    let mut folder: Option<String> = None;
+    let mut source: Option<String> = None;
+    let mut wait: Option<Instant> = None;
     let mut began = Instant::now();
     let (mut seed, mut skip) = (0u64, false);
     let mut bad = 0;
@@ -319,16 +400,23 @@ pub fn run(shared: Arc<Shared>) {
         std::thread::sleep(Duration::from_millis(20));
         let cfg = lock(&shared.cfg).dj.clone();
         let asks = std::mem::take(&mut lock(&shared.dj).asks);
-        if folder.as_ref() != Some(&cfg.folder) || asks.contains(&Ask::Look) {
-            // Give up the set when the folder changes, because the list does too.
-            let songs: Vec<Entry> = if cfg.folder.is_empty() { vec![] } else { find_music(Path::new(&cfg.folder)) }
-                .into_iter()
-                .map(|path| Entry { title: path.file_stem().unwrap_or_default().to_string_lossy().into(), path, artist: String::new(), state: Listened::NotYet })
-                .collect();
+        if source.as_ref() != Some(&cfg.source()) || asks.contains(&Ask::Look) {
+            // Give up the set when the songs change, because the list does too.
             *lock(&mixer) = Mixer::default();
+            let fresh = |d: &Dj, songs, finding| Dj { songs, finding, folder: d.folder + 1, lights: Lights { audio: d.lights.audio.clone(), ..Default::default() }, ..Default::default() };
+            {
+                let mut d = lock(&shared.dj);
+                *d = fresh(&d, vec![], true);
+            }
+            let changed = || shared.stopping() || lock(&shared.cfg).dj.source() != cfg.source();
+            let found = find(&cfg, &changed);
             let mut d = lock(&shared.dj);
-            *d = Dj { songs, folder: d.folder + 1, lights: Lights { audio: d.lights.audio.clone(), ..Default::default() }, ..Default::default() };
-            folder = Some(cfg.folder.clone());
+            *d = fresh(&d, vec![], false);
+            match found {
+                Ok(songs) => d.songs = songs,
+                Err(e) => d.problem = e,
+            }
+            source = Some(cfg.source());
             speakers = None;
             continue;
         }
@@ -397,12 +485,13 @@ pub fn run(shared: Arc<Shared>) {
                 d.next = None;
             }
         }
-        if !on || has_next || speakers.is_none() {
+        if !on || has_next || speakers.is_none() || wait.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             continue;
         }
 
         // Get the next song ready.
-        let (i, path, facts, d_folder) = {
+        wait = None;
+        let (i, place, facts, d_folder) = {
             let mut d = lock(&shared.dj);
             let songs: Vec<_> = d.songs.iter().map(|s| s.facts().map(|f| plan::Choice { facts: f, artist: &s.artist })).collect();
             let minutes = began.elapsed().as_secs_f32() / 60.0;
@@ -417,15 +506,18 @@ pub fn run(shared: Arc<Shared>) {
                 continue;
             };
             d.next = Some(i);
-            (i, d.songs[i].path.clone(), d.songs[i].facts().unwrap().clone(), d.folder)
+            (i, d.songs[i].place.clone(), d.songs[i].facts().unwrap().clone(), d.folder)
         };
         let stop = || {
             let d = lock(&shared.dj);
-            shared.stopping() || !d.on || d.asks.contains(&Ask::Stop) || d.asks.contains(&Ask::Look)
+            shared.stopping() || !d.on || lock(&shared.cfg).dj.source() != cfg.source() || d.asks.contains(&Ask::Stop) || d.asks.contains(&Ask::Look)
         };
-        match read(&path, &stop) {
-            Ok((song, tags)) => {
+        match read(&shared, &place, &stop) {
+            Ok((song, mut tags)) => {
                 bad = 0;
+                if let (None, Place::Jellyfin(s)) = (&tags.cover, &place) {
+                    tags.cover = jellyfin::cover(&cfg.jellyfin, s, &stop);
+                }
                 let track = track_for(i, tags);
                 let mut d = lock(&shared.dj);
                 if d.folder != d_folder || !d.on {
@@ -434,11 +526,16 @@ pub fn run(shared: Arc<Shared>) {
                 let keep: Vec<usize> = d.now.into_iter().chain([i]).collect();
                 d.tracks.retain(|k, _| keep.contains(k));
                 d.tracks.insert(i, track);
+                d.away.clear();
                 d.played.push(i);
                 let mut m = lock(&mixer);
                 m.queue(Deck::new(i, Arc::new(song), facts), cfg.style.blend(), false);
             }
-            Err(e) if !stop() => {
+            Err(Fail::Away(e)) if !stop() => {
+                lock(&shared.dj).away = e;
+                wait = Some(Instant::now());
+            }
+            Err(Fail::Song(e)) if !stop() => {
                 // Deleted or changed since it was listened to.
                 let mut d = lock(&shared.dj);
                 d.songs[i].state = Listened::No(e);
@@ -446,7 +543,7 @@ pub fn run(shared: Arc<Shared>) {
                 bad += 1;
                 if bad > 20 {
                     d.on = false;
-                    d.problem = "These songs can't be read any more. Look in the folder again".into();
+                    d.problem = "These songs can't be read any more. Look for songs again".into();
                 }
             }
             Err(_) => {}

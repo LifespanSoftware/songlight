@@ -32,12 +32,12 @@ getrandom = "0.3"
 base64 = "0.22"
 serialport = { version = "4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "pcm", "aac", "isomp4", "ogg", "vorbis", "id3v2"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "pcm", "aac", "isomp4", "ogg", "vorbis", "id3v2", "alac"] }
 
 [target.'cfg(windows)'.dependencies]
 cpal = "0.18.2"
 windows-future = "0.3.2"
-windows = { version = "0.62", features = ["Media_Control", "Win32_Networking_WinHttp", "Foundation", "Foundation_Collections", "Storage_Streams", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Threading", "Win32_Media", "Win32_Foundation", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Com_StructuredStorage", "Win32_Devices_Properties", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Security_Credentials_UI", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Media_Control", "Win32_Networking_WinHttp", "Foundation", "Foundation_Collections", "Storage_Streams", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Threading", "Win32_Media", "Win32_Foundation", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Com_StructuredStorage", "Win32_Devices_Properties", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Security_Credentials_UI", "Win32_System_WinRT", "Win32_Security_Cryptography"] }
 
 [features]
 # Test builds only: listen to the default recording device, because Wine has no loopback.

@@ -1,0 +1,19 @@
+name: Temporary Windows check
+on:
+  push:
+    branches: [claude/practical-brown-j8uq52]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --workspace --locked
+      - shell: bash
+        run: |
+          python -m http.server 8123 --bind 127.0.0.1 & sleep 3
+          cargo run --locked --example tmp_web

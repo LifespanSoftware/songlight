@@ -12,16 +12,32 @@ pub struct Request<'a> {
     pub limit: u64,
     /// Who is being asked, for messages.
     pub who: &'a str,
-    /// Only for tests against a stand-in on this PC.
+    /// Lets http through, for servers at home.
     pub allow_plain: bool,
 }
 
 #[cfg(not(windows))]
 pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result<u32, String> {
-    Err(format!("{} can only be reached from Windows", r.who))
+    // Only for development, so curl will do.
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sS", "--max-time", "60", "--noproxy", "localhost,127.0.0.1", "-X", r.method, "--data-binary", "@-", "-w", "%{stderr}%{http_code}", r.url]);
+    for h in r.headers {
+        c.args(["-H", h]);
+    }
+    let pipe = std::process::Stdio::piped;
+    let mut child = c.stdin(pipe()).stdout(pipe()).stderr(pipe()).spawn().map_err(|e| e.to_string())?;
+    let _ = child.stdin.take().map(|mut i| i.write_all(r.body));
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let status = String::from_utf8_lossy(&out.stderr).into_owned();
+    if !out.status.success() || out.stdout.len() as u64 > r.limit {
+        return Err(format!("Could not reach {} ({})", r.who, status.trim()));
+    }
+    to.write_all(&out.stdout).map_err(|e| e.to_string())?;
+    status.trim().parse().map_err(|_| "No answer".into())
 }
 
-/// Follows redirects, but never from https to http. Returns the status code.
+/// Follows redirects, but never from https to http, nor when a key could go to the wrong
+/// place. Returns the status code.
 #[cfg(windows)]
 pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result<u32, String> {
     use std::ffi::c_void;
@@ -57,6 +73,9 @@ pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result
         let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
         let (method, path) = (HSTRING::from(r.method), HSTRING::from(format!("/{path}")));
         let request = handle(WinHttpOpenRequest(connection.0, &method, &path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
+        if r.headers.iter().any(|h| h.starts_with("Authorization:")) {
+            WinHttpSetOption(Some(request.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes())).map_err(e)?;
+        }
         let headers: Vec<u16> = r.headers.join("\r\n").encode_utf16().collect();
         let body = (!r.body.is_empty()).then_some(r.body.as_ptr() as *const c_void);
         let size = r.body.len() as u32;

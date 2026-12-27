@@ -33,6 +33,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Song requests: choose what plays next.
 - Build the mix from a playlist file or chosen songs instead of a whole folder.
 - Set how lively the mix is, and how long it lasts.
+- Mix music from Plex, and from Navidrome and other Subsonic servers, as Jellyfin does now.
 - Choose which speakers or headphones it plays through.
 
 ## Shows

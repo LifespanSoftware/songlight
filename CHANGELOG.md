@@ -10,6 +10,7 @@ the next day's if that one is already out.
 ### Added
 
 - DJ: choose a folder of music files and SongLight mixes them into one long set by itself. It works out each song's speed, key and energy, picks an order that builds through the night, and blends each song into the next with the beats matched. Songs that can't be matched get a simple fade. It has three styles: Clubbing, House party and Chill.
+- Jellyfin: DJ can mix music from your own Jellyfin server. Connect with a short code, then choose a playlist, an album or your whole library.
 - The lights follow the mix exactly, and build up in the bars before a drop.
 - Play, pause and skip on Show, for Spotify, your own mix or any other player on this PC.
 - Spotify playlists: DJ can fill a new private playlist in your Spotify account with songs for the style you choose. It needs Spotify Premium and a short, one-time setup.
@@ -33,6 +34,8 @@ the next day's if that one is already out.
 - On Home, press Customise, add DJ, move it to the top and press Done: it shows first, and is still there after closing and opening SongLight.
 - In Settings, open Lock, save a PIN and press Lock now: Settings asks for it, a wrong PIN is refused, and the right one opens it.
 - Turn off the PIN and press Turn on Windows Hello: Windows checks it's you, and asks again after Lock now.
+- On DJ, press Jellyfin server, type your server's address and press Connect: a six-digit code appears. Type it into Jellyfin under Quick Connect: SongLight says it's connected.
+- Press Choose music, pick a playlist, then Start the mix: songs from the server play and blend.
 
 ## [0.1.2] - 2026-12-28
 

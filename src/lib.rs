@@ -4,6 +4,7 @@ pub mod dj;
 pub mod dmx;
 pub mod engine;
 pub mod guard;
+pub mod jellyfin;
 pub mod model;
 pub mod music;
 pub mod palette;
@@ -32,6 +33,7 @@ pub struct Shared {
     /// Buttons pressed for the music player.
     pub controls: Mutex<Vec<music::Control>>,
     pub spotify: Mutex<spotify::State>,
+    pub jellyfin: Mutex<jellyfin::State>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -63,6 +65,7 @@ impl Shared {
             dj: Default::default(),
             controls: Default::default(),
             spotify: Default::default(),
+            jellyfin: Default::default(),
             test: Mutex::new(None),
         })
     }

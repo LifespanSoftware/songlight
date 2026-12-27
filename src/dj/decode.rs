@@ -4,7 +4,7 @@ use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatReader, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataRevision, StandardTag};
 
 pub const KINDS: [&str; 6] = ["mp3", "flac", "wav", "m4a", "aac", "ogg"];
@@ -54,12 +54,18 @@ impl Tags {
 /// Reads a whole song. `stop` is asked now and then whether to give up.
 pub fn read(path: &Path, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String> {
     let file = std::fs::File::open(path).map_err(|e| format!("could not be opened ({e})"))?;
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let (song, mut tags) = read_from(Box::new(file), kind, stop)?;
+    tags.fill_from(path);
+    Ok((song, tags))
+}
+
+/// The same, from anywhere. `kind` is a file ending, such as "mp3".
+pub fn read_from(from: Box<dyn MediaSource>, kind: &str, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String> {
     let mut hint = Hint::new();
-    if let Some(e) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(e);
-    }
+    hint.with_extension(kind);
     let odd = |_: Error| "is not a kind of music file SongLight can read".to_string();
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let stream = MediaSourceStream::new(from, Default::default());
     let mut format = symphonia::default::get_probe().probe(&hint, stream, Default::default(), Default::default()).map_err(odd)?;
     let mut tags = Tags::default();
     read_tags(format.as_mut(), &mut tags);
@@ -96,7 +102,6 @@ pub fn read(path: &Path, stop: &dyn Fn() -> bool) -> Result<(Song, Tags), String
         }
     }
     read_tags(format.as_mut(), &mut tags);
-    tags.fill_from(path);
     if song.rate == 0 || song.frames.len() < 20 * song.rate as usize {
         return Err("is shorter than 20 seconds".into());
     }

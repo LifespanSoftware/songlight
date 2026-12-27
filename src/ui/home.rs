@@ -56,7 +56,7 @@ impl App {
                     Part::Dj => {
                         ui.label(RichText::new("DJ").color(MUTED));
                         ui.add_space(4.0);
-                        if cfg.dj.folder.is_empty() {
+                        if cfg.dj.source().is_empty() {
                             if ui.button("Choose your music").clicked() {
                                 self.page = Page::Dj;
                             }

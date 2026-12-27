@@ -46,6 +46,11 @@ pub struct App {
     gate: settings::Gate,
     /// Choosing what Home shows.
     arranging: bool,
+    /// The Jellyfin address being typed.
+    server: String,
+    /// Choosing what to play from Jellyfin, and the words to look for.
+    choosing: bool,
+    finding: String,
 }
 
 impl App {
@@ -59,6 +64,9 @@ impl App {
             tab: settings::Tab::Lights,
             gate: Default::default(),
             arranging: false,
+            server: String::new(),
+            choosing: false,
+            finding: String::new(),
             saved,
             save_check: Instant::now(),
             save_problem: None,

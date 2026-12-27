@@ -28,6 +28,8 @@ SongLight opens on **Home**. Press **Customise** to choose what it shows and in 
 
 On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and press **Start the mix**. SongLight listens to each song once to learn its speed, key and shape, then plays them as one long set with the beats matched and the lights in step. Your files are only read, and nothing about them leaves the PC.
 
+Music on your own [Jellyfin](https://jellyfin.org) server works too. Type its address, approve the code in Jellyfin's Quick Connect, and choose a playlist, album or your whole library (200 songs at a time). SongLight never sees your password. Over the internet it only connects with https.
+
 DJ can also fill a private Spotify playlist. Spotify plays it, because its rules don't let other apps mix its music. You need Premium and your own free client ID from [Spotify's developer page](https://developer.spotify.com/dashboard); the page walks you through it. You sign in through your browser, SongLight may only change playlists, and it forgets the sign-in when it closes.
 
 ## Phone app
