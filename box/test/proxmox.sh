@@ -65,14 +65,16 @@ sleep 0.6
 python3 - "$work/dmx" << 'END' || bad "the light being tested is white"
 import sys
 d = open(sys.argv[1], 'rb').read()[-513 * 60:]
-sys.exit(bytes([0, 0, 0, 0, 255, 255, 255]) not in d)
+# It fades up, so nearly white will do. The first light goes dark, and nothing else is on.
+sys.exit(not any(d[i] == 0 and max(d[i + 1:i + 4]) < 40 and min(d[i + 4:i + 7]) > 225 and not any(d[i + 7:i + 513])
+                 for i in range(len(d) - 513)))
 END
 ok "the light being tested is white"
 qemu 'device_del adapter'; sleep 5
 state | grep -q '"using":true' && bad "notices it was unplugged"; ok "notices it was unplugged"
 plug; sending "carries on when it's plugged back in"
 
-in_vm "pct exec $id -- bash -c 'SONGLIGHT_FROM=http://10.0.3.200:8000 true; systemctl restart songlight-box'"; sending "and after restarting"
+in_vm "pct exec $id -- systemctl restart songlight-box"; sending "and after restarting"
 in_vm "pct exec $id -- systemctl start songlight-box-update.service; pct exec $id -- systemctl show -p Result songlight-box-update.service" | grep -q success && ok "looks for updates"
 qemu 'device_del adapter'; sleep 2
 in_vm reboot || true
