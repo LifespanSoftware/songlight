@@ -1,5 +1,7 @@
 //! Plays music from the person's own Jellyfin server. They approve SongLight in Jellyfin
 //! with a short code, so their password is never typed here.
+pub mod remote;
+
 use crate::web::{self, Request};
 use crate::{lock, Shared};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -20,6 +22,8 @@ pub struct Settings {
     /// Lets this PC in. Windows locks it to the person's own account.
     key: String,
     pub chosen: Option<Chosen>,
+    /// The player to control, by its device.
+    pub player: String,
     /// Decides which songs are taken from a big library.
     pub pick: u32,
 }
@@ -100,6 +104,7 @@ pub struct State {
     /// Playlists and albums, once asked for.
     pub lists: Option<Result<Vec<Chosen>, String>>,
     pub looking: bool,
+    pub remote: remote::Remote,
     cancel: bool,
 }
 

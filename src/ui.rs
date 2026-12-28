@@ -1,5 +1,7 @@
+mod bar;
 mod dj;
 mod home;
+mod jellyfin;
 mod screen;
 mod settings;
 mod setup;
@@ -27,6 +29,7 @@ enum Page {
     Home,
     Show,
     Dj,
+    Jellyfin,
     Phone,
     Settings,
     About,
@@ -51,6 +54,7 @@ pub struct App {
     heights: std::collections::BTreeMap<songlight::model::Part, f32>,
     /// What the second screen is showing.
     picture: screen::Picture,
+    jelly: jellyfin::Page,
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
@@ -61,6 +65,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext, shared: Arc<Shared>) -> Self {
         style(&cc.egui_ctx);
+        bar::darken();
         screen::listen(&cc.egui_ctx, &shared);
         let saved = lock(&shared.cfg).clone();
         App {
@@ -72,6 +77,7 @@ impl App {
             arranging: false,
             heights: Default::default(),
             picture: Default::default(),
+            jelly: Default::default(),
             server: String::new(),
             choosing: false,
             finding: String::new(),
@@ -127,6 +133,8 @@ impl eframe::App for App {
         if self.save_check.elapsed() > Duration::from_secs(1) {
             self.save_check = Instant::now();
             self.save(&cfg);
+            // Again, because Windows forgets when its theme changes, and new windows need it.
+            bar::darken();
         }
     }
 
@@ -144,6 +152,7 @@ impl App {
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
             Page::Show => self.show_page(ui, cfg, live, music, audio),
             Page::Dj => page(ui, |ui| self.dj_page(ui, cfg)),
+            Page::Jellyfin => page(ui, |ui| self.jellyfin_page(ui, cfg)),
             Page::Home => self.home_page(ui, cfg, live, music, audio),
             Page::Settings => page(ui, |ui| self.settings_page(ui, cfg, live, music)),
             Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
@@ -153,7 +162,7 @@ impl App {
 
     fn bar(&mut self, ui: &mut Ui, live: &Live) {
         ui.horizontal(|ui| {
-            for (p, name) in [(Page::Home, "Home"), (Page::Show, "Show"), (Page::Dj, "DJ"), (Page::Phone, "Phone"), (Page::Settings, "Settings"), (Page::About, "About")] {
+            for (p, name) in [(Page::Home, "Home"), (Page::Show, "Show"), (Page::Dj, "DJ"), (Page::Jellyfin, "Jellyfin"), (Page::Phone, "Phone"), (Page::Settings, "Settings"), (Page::About, "About")] {
                 if choice(ui, self.page == p, name).clicked() {
                     self.page = p;
                 }

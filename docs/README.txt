@@ -17,6 +17,11 @@ On DJ, choose a folder of music files and press Start the mix. SongLight blends
 the songs into one long set, with the lights in step. Music on your own
 Jellyfin server works too. It can also fill a playlist in your Spotify account.
 
+JELLYFIN
+On Jellyfin, connect to your own server, then find music and play it on any
+Jellyfin player that's open and signed in as you. Pause, skip and change the
+volume from there too.
+
 SECOND SCREEN
 Plug in a TV or projector, then open Settings, Second screen to loop a GIF or
 video on it. Each DJ tag can show its own while it plays.
