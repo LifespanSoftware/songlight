@@ -5,6 +5,20 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
+## [0.1.3] - 2026-12-29
+
+### Changed
+
+- The Speed slider reaches much further. At 100%, Flow, Wave and Breathe run about eight times quicker than at 50%, and Pulse and Split change colour on every beat.
+- Speed now works on Chase, Bounce, Fill and Sparkle too. With three or more lights, Chase, Bounce and Fill move twice on every beat at high speeds. No light flashes more than three times a second.
+- Light shows that don't follow the beat can run up to four times their usual pace, up from double. Flickering and twinkling ones still stop at double.
+
+### Try it
+
+- Play a song, open Show and choose Automatic with Flow. Move Speed from 50% to 100%: the colours should change much quicker.
+- Choose Pulse with Speed at 100%. The colour should change on every beat.
+- With three or more lights, choose Chase. At 50% the light moves once a beat, and at 100% twice.
+
 ## [0.1.2] - 2026-12-28
 
 ### Added
