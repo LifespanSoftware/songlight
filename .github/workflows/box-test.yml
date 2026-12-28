@@ -4,8 +4,6 @@ name: Test SongLight Box
 # pretend USB adapter, and pretend Wi-Fi. Never add pull_request triggers here.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/practical-brown-j8uq52]
 
 permissions:
   contents: read
