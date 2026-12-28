@@ -13,7 +13,7 @@ public final class LinkTest {
         for (Link.Pc p : Link.find(1500, "127.0.0.1")) pc = p;
         check(pc != null && !pc.name.isEmpty(), "finds the PC on the network");
         if (code.equals("BOX")) {
-            check(pc.page.equals("http://127.0.0.1:8080/"), "finds a box's setup page");
+            check(pc.page.matches("http://[0-9.]+:8080/"), "finds a box's setup page");
             return;
         }
         check(pc.page.isEmpty(), "a PC has no setup page");

@@ -85,6 +85,6 @@ in_vm "curl -fsS $address/state" | grep -q '"new":false' || bad "starts with the
 ok "starts with the server, without an adapter, and keeps its settings"
 in_vm "curl -fsS -c /root/c -H 'X-SongLight: 1' -d '{\"do\":\"open\",\"pin\":\"2468\"}' $address/do" > /dev/null
 plug; sending "and uses one plugged in after that"
-in_vm "pct exec $id -- songlight-box reset-pin"; sleep 2
+in_vm "pct exec $id -- /usr/local/bin/songlight-box reset-pin"; sleep 2
 state | grep -q '"new":true' || bad "reset-pin removes the PIN"; ok "reset-pin removes the PIN"
 in_vm poweroff || true
