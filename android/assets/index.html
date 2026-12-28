@@ -380,19 +380,29 @@ const FORGET = 'Disconnect this phone'
 $('forget').textContent = FORGET
 
 // The lights, as beams. Each frame moves a little towards the newest state.
-let looks = []
-function frame() {
+// Drawing is the hardest work this app does, so only when it can be seen and has changed.
+// Drawing without a break could leave the app stuck, and Android would close it.
+let looks = [], drawnAt = 0, drawn = ''
+function frame(now) {
   requestAnimationFrame(frame)
-  if ($('control').hidden || !pc) return
-  const c = $('stage'), g = fit(c), w = c.clientWidth, h = c.clientHeight, n = pc.lights.length
-  g.clearRect(0, 0, w, h)
-  const lit = app.phase === 'connected'
+  if (now - drawnAt < 30 || $('control').hidden || !pc) return
+  drawnAt = now
+  const c = $('stage')
+  if (c.getBoundingClientRect().bottom < 0) return
+  const w = c.clientWidth, h = c.clientHeight, n = pc.lights.length, lit = app.phase === 'connected'
   looks.length = n
+  for (let i = 0; i < n; i++) {
+    const want = lit ? pc.lights[i].look : [0, 0, 0], l = looks[i] || [0, 0, 0]
+    looks[i] = l.map((v, k) => Math.abs(want[k] - v) < 1 ? want[k] : v + (want[k] - v) * .48)
+  }
+  const next = [w, h, devicePixelRatio, ...looks.flat().map(Math.round)].join()
+  if (next === drawn) return
+  drawn = next
+  const g = fit(c)
+  g.clearRect(0, 0, w, h)
   const slot = w / Math.max(n, 1), wide = Math.min(slot * .85, 110), floor = h - 16, top = 22
   g.globalCompositeOperation = 'lighter'
   for (let i = 0; i < n; i++) {
-    const want = lit ? pc.lights[i].look : [0, 0, 0], l = looks[i] || [0, 0, 0]
-    looks[i] = l.map((v, k) => v + (want[k] - v) * .28)
     const col = a => `rgba(${looks[i].map(Math.round).join()},${a})`, x = slot * (i + .5)
     const beam = g.createLinearGradient(0, top, 0, floor)
     beam.addColorStop(0, col(.13)); beam.addColorStop(.5, col(.055)); beam.addColorStop(1, col(.025))
@@ -421,6 +431,7 @@ function fit(c) {
   return g
 }
 requestAnimationFrame(frame)
+document.addEventListener('visibilitychange', () => { drawn = '' })
 
 // Hue across, paler downwards.
 let padHeld = false, padTimer = 0, padColour = null

@@ -71,6 +71,19 @@ public final class MainActivity extends Activity implements Hub.Screen {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    /** Nothing is drawn while another app is in front. */
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         hub.attach(null);

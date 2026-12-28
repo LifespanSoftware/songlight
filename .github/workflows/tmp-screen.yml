@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [new, main]
+        kind: [below, top]
         copy: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -19,7 +19,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: |
-          [ ${{ matrix.kind }} = new ] || { git rm -rq android; git checkout c862a6d -- android; git reset -q; }
           unset JAVA_TOOL_OPTIONS
           H=android/src/com/lifespansoftware/songlight/Hub.java
           sed -i 's|^            } catch (IOException . RuntimeException e) {|&\n                android.util.Log.i("SLT", "link ended " + e);|; s|^    private void set(String phase, String problem) {|&\n        android.util.Log.i("SLT", "phase " + phase);|' $H
@@ -55,6 +54,9 @@ jobs:
           grep -oE "^phones .{60}" out/pc.log | uniq -c
           echo "RESULT bad $bad"
           '''.replace('\n          ', '\n')
+          t = 'tap "Lights follow what this phone plays"\n'
+          assert t in s
+          if '${{ matrix.kind }}' == 'top': s = s.replace(t, t + 'for _ in 1 2 3 4; do adb shell input swipe 1060 700 1060 1900 200; done; sleep 2\n')
           s = s.replace('kill $pc; adb logcat', 'kill $pc; bash tmp-log.sh; adb logcat')
           open('android/tmp-test.sh', 'w').write(s)
           P

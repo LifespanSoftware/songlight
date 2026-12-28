@@ -36,6 +36,7 @@ the next day's if that one is already out.
 ### Fixed
 
 - Changing to another adapter or box turns off the lights on the one you leave. They used to stay on their last colour.
+- The Android app could freeze when you opened another app, so Android closed it and the lights stopped following your phone. It also uses less battery now, as it only draws the lights when they can be seen and are changing.
 
 ### Try it
 
