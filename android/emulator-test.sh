@@ -38,12 +38,16 @@ tap() {
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
     at=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
 import html, re, sys
-want = sys.argv[1]
+want, bar = sys.argv[1], 0
+found = []
 for n in re.findall(r"<node[^>]*>", sys.stdin.read()):
     t, d = (html.unescape(re.search(k + r"=\"([^\"]*)\"", n).group(1)) for k in (" text", " content-desc"))
-    if want in (t, d):
-        a, b, c, e = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n).groups())
-        if c > a and e > b: print((a + c) // 2, (b + e) // 2); break' "$1")
+    a, b, c, e = map(int, re.search(r"bounds=\"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n).groups())
+    if "Blackout" in (t, d): bar = e + 40
+    if want in (t, d) and c > a and e > b: found.append(((a + c) // 2, (b + e) // 2))
+# The bar along the top covers whatever has scrolled under it, except its own button.
+for x, y in found:
+    if y > bar or want == "Blackout": print(x, y); break' "$1")
     if [ -n "$at" ]; then adb shell input tap $at; sleep 1; return; fi
     if [ "$try" -gt 11 ]; then adb shell input swipe 1060 900 1060 1700 400
     elif [ "$try" -gt 4 ]; then adb shell input swipe 1060 1700 1060 1100 400; fi
