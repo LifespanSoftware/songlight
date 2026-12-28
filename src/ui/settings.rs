@@ -1,4 +1,4 @@
-//! Lights and Connection, which can be locked against accidental changes.
+//! Lights, Connection and DJ tags, which can be locked against accidental changes.
 use super::*;
 use songlight::guard::{ask_hello, valid_pin, Answer, Door, Hello, Lock};
 use std::sync::Mutex;
@@ -7,6 +7,8 @@ use std::sync::Mutex;
 pub enum Tab {
     Lights,
     Connection,
+    Tags,
+    Screen,
     Lock,
 }
 
@@ -32,7 +34,7 @@ impl App {
             self.gate.door.keep_open(now);
         }
         ui.horizontal(|ui| {
-            for (t, name) in [(Tab::Lights, "Lights"), (Tab::Connection, "Connection"), (Tab::Lock, "Lock")] {
+            for (t, name) in [(Tab::Lights, "Lights"), (Tab::Connection, "Connection"), (Tab::Tags, "DJ tags"), (Tab::Screen, "Second screen"), (Tab::Lock, "Lock")] {
                 if choice(ui, self.tab == t, name).clicked() {
                     self.tab = t;
                     self.gate.note.clear();
@@ -51,6 +53,8 @@ impl App {
         match self.tab {
             Tab::Lights => self.lights_page(ui, cfg),
             Tab::Connection => self.connection_page(ui, cfg, live, music),
+            Tab::Tags => self.tags_page(ui, cfg),
+            Tab::Screen => self.screen_page(ui, cfg),
             Tab::Lock => self.lock_page(ui, cfg),
         }
     }

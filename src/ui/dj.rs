@@ -19,13 +19,9 @@ impl App {
         // Files can also be dropped onto the window.
         let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
         if let Some(p) = dropped.first() {
-            if self.tagging && dropped.iter().all(|p| p.is_file()) {
-                dj::tag::add(&self.shared, dropped);
-            } else {
-                let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
-                cfg.dj.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into());
-                cfg.dj.from = From::Folder;
-            }
+            let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
+            cfg.dj.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into());
+            cfg.dj.from = From::Folder;
         }
 
         ui.horizontal(|ui| {
@@ -39,8 +35,8 @@ impl App {
         ui.label(RichText::new(cfg.dj.style.hint()).color(MUTED));
         ui.add_space(18.0);
         self.own_music(ui, cfg);
-        ui.add_space(26.0);
-        self.dj_tags(ui, cfg);
+        ui.add_space(20.0);
+        self.tag_panel(ui, cfg);
         ui.add_space(26.0);
         self.spotify_playlist(ui, cfg);
     }
@@ -104,7 +100,7 @@ impl App {
             {
                 let text = if cfg.dj.folder.is_empty() { "Choose a music folder" } else { "Change folder" };
                 if ui.add(Button::new(text).min_size(vec2(0.0, 34.0))).clicked() {
-                    dj::pick(&self.shared, false);
+                    dj::pick(&self.shared, dj::Pick::Folder);
                 }
                 if !cfg.dj.folder.is_empty() {
                     ui.add(Label::new(RichText::new(&cfg.dj.folder).color(MUTED)).truncate());
@@ -250,6 +246,7 @@ impl App {
             (d.progress(), d.finding)
         };
         let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
+        let wide = ui.available_width() > 660.0;
 
         ui.horizontal(|ui| {
             if v.on {
@@ -272,9 +269,15 @@ impl App {
                     ask(Ask::Start);
                 }
             }
-            ui.add_space(12.0);
-            slider(ui, "Volume", &mut cfg.dj.volume);
+            if wide {
+                ui.add_space(12.0);
+                slider(ui, "Volume", &mut cfg.dj.volume);
+            }
         });
+        if !wide {
+            ui.add_space(6.0);
+            slider(ui, "Volume", &mut cfg.dj.volume);
+        }
         ui.add_space(6.0);
         ui.label(RichText::new(v.about).color(if v.warn { WARN } else { MUTED }));
         if all == 0 && !finding && ui.button("Look again").clicked() {
@@ -328,10 +331,9 @@ impl App {
     pub fn tag_buttons(&mut self, ui: &mut Ui, cfg: &Config) {
         let t = &cfg.dj.tag;
         let v = self.shared.dj_view(&cfg.dj);
-        let sentences = t.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| (dj::tag::sentence_id(w), w));
-        let all: Vec<_> = sentences.chain(t.recordings.iter().map(|f| (dj::tag::file_id(f), dj::tag::short(f)))).collect();
+        let all = t.buttons();
         if all.is_empty() {
-            ui.label(RichText::new("No tags yet. Add a sentence or a sound file on the DJ page.").color(MUTED));
+            ui.label(RichText::new("No tags yet. Add a sentence or a sound file in Settings, under DJ tags.").color(MUTED));
             return;
         }
         ui.horizontal_wrapped(|ui| {
@@ -356,41 +358,50 @@ impl App {
         }
     }
 
-    fn dj_tags(&mut self, ui: &mut Ui, cfg: &mut Config) {
+    /// The buttons with a way to change them, for pages where music is played.
+    pub fn tag_panel(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("DJ tags").color(MUTED));
+            if ui.button("Edit").on_hover_text("Change these in Settings").clicked() {
+                (self.page, self.tab) = (Page::Settings, settings::Tab::Tags);
+            }
+            if !cfg.screen.back.is_empty() || !cfg.dj.tag.pictures.is_empty() {
+                ui.add_space(12.0);
+                ui.checkbox(&mut cfg.screen.on, "Second screen");
+            }
+        });
+        ui.add_space(4.0);
+        self.tag_buttons(ui, cfg);
+    }
+
+    /// The DJ tags part of Settings.
+    pub fn tags_page(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        heading(ui, "DJ tags", "Each one gets a button on Show, on DJ and in the Android app. It plays over your music, whatever is playing it, except Spotify.");
+        let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_file()).collect());
+        if !dropped.is_empty() {
+            dj::tag::add(&self.shared, dropped);
+        }
         let (problem, refused, voices) = {
             let mut s = lock(&self.shared.tag);
             cfg.dj.tag.recordings.append(&mut s.added);
             cfg.dj.tag.colour_new();
             (s.problem.clone(), s.refused.clone(), s.voices.clone())
         };
-        ui.label(RichText::new("DJ tags").size(18.0));
-        ui.label(RichText::new("Press one to play it over the music. Press it again to stop it.").color(MUTED));
-        ui.add_space(8.0);
         self.tag_buttons(ui, cfg);
-        ui.add_space(8.0);
-        if ui.add(Button::new(if self.tagging { "Done" } else { "Edit tags" }).min_size(vec2(90.0, 34.0))).clicked() {
-            self.tagging = !self.tagging;
-        }
-        let t = &mut cfg.dj.tag;
-        if self.tagging {
-            ui.add_space(8.0);
-            Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                edit_sentences(ui, t, &voices);
-                ui.add_space(14.0);
-                self.edit_files(ui, t, &refused);
-            });
-        }
+        ui.add_space(10.0);
+        slider(ui, "Volume", &mut cfg.dj.volume);
+        ui.label(RichText::new("The same volume as your own mix on DJ.").color(MUTED));
         if !problem.is_empty() {
             ui.add_space(4.0);
             ui.label(RichText::new(problem).color(WARN));
         }
-        if cfg.dj.source().is_empty() {
-            return;
-        }
+        ui.add_space(18.0);
         let t = &mut cfg.dj.tag;
-        ui.add_space(10.0);
-        ui.checkbox(&mut t.on, "In your own mix, also play one by itself as songs change");
+        edit_sentences(ui, t, &voices);
+        ui.add_space(18.0);
+        self.edit_files(ui, t, &refused);
+        ui.add_space(18.0);
+        ui.checkbox(&mut t.on, "Also play one by itself as songs change");
         if t.on {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -428,7 +439,7 @@ impl App {
         ui.horizontal(|ui| {
             #[cfg(windows)]
             if ui.add_enabled(t.recordings.len() < dj::tag::FILES, Button::new("Add sound files").min_size(vec2(120.0, 34.0))).clicked() {
-                dj::pick(&self.shared, true);
+                dj::pick(&self.shared, dj::Pick::Recordings);
             }
             ui.label(RichText::new("Up to 30 seconds each. You can drop them here too").color(MUTED));
         });

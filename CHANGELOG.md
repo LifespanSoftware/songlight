@@ -12,21 +12,33 @@ the next day's if that one is already out.
 - The Speed slider reaches much further. At 100%, Flow, Wave and Breathe run about eight times quicker than at 50%, and Pulse and Split change colour on every beat.
 - Speed now works on Chase, Bounce, Fill and Sparkle too. With three or more lights, Chase, Bounce and Fill move twice on every beat at high speeds. No light flashes more than three times a second.
 - Light shows that don't follow the beat can run up to four times their usual pace, up from double. Flickering and twinkling ones still stop at double.
-- DJ tags can now have up to 12 sentences as well as your sound files, and they work with any music except Spotify, not just your own mix.
+- DJ tags are now set up in Settings, under DJ tags. You can have up to 12 sentences as well as your sound files.
+- DJ tags play over music from any player on the PC except Spotify, not just your own mix. They can play by themselves as its songs change too.
+- Party light shows no longer repeat one movement. Most change to a new one every eight bars, and all the lights hit together when the beat drops.
+- Speed now works on the chases, sweeps and fills in party light shows with music playing. Slow speeds move on every other beat, and with eight or more lights, high speeds move twice on every beat.
 
 ### Added
 
-- DJ tags: a button for every sentence and sound file. Press one and it plays over the music on the next beat, and press it again to stop it. They're on the DJ page and in the Android app, and you can add them to Home.
-- Each DJ tag has its own colour. Press Edit tags on the DJ page to change it.
+- DJ tags: a button for every sentence and sound file. Press one and it plays over the music on the next beat, and press it again to stop it. They're on Show, on DJ and in the Android app, and you can add them to Home.
+- Each DJ tag has its own colour. Change it in Settings, under DJ tags.
+- Arrange Home however you like: press Customise, drag the parts around, and make each one a third, half, two thirds or the full width. The page uses the whole window, and the picture of your lights grows or shrinks to fit.
+- Eleven more light shows: Rave, Eighties, Latin, Comet, Sunrise, Forest, Lava lamp, Storm, New Year, Winter and Carnival.
+- Second screen: loop a GIF, video or picture on a TV or projector plugged into the PC, and give each DJ tag its own to show while it plays. Set it up in Settings, under Second screen.
 
 ### Try it
 
+- Play dance music, open Show, choose Light shows and pick Club. After about eight bars the lights should change from a chase to swapping colours, then later open out from the middle.
+- Pick Comet, then Storm. One should glide across with a tail, and the other should flash like lightning now and then.
 - Play a song, open Show and choose Automatic with Flow. Move Speed from 50% to 100%: the colours should change much quicker.
 - Choose Pulse with Speed at 100%. The colour should change on every beat.
 - With three or more lights, choose Chase. At 50% the light moves once a beat, and at 100% twice.
-- On DJ, press Edit tags, add a second sentence and a sound file, then press Done. Press each button: it should play, light up in its own colour, and stop when pressed again.
-- Press Edit tags, then the coloured square beside a tag, and choose another colour. Its button should change on the PC and in the Android app.
+- In Settings, open DJ tags and add a second sentence and a sound file. Open Show, play music in a browser, and press each button: it should play, light up in its own colour, and stop when pressed again.
+- In Settings, under DJ tags, press the coloured square beside a tag and choose another colour. Its button should change on the PC and in the Android app.
+- On Home, press Customise. Drag a part next to another, set both to 1/2, and press Done. Make the window bigger and smaller: the parts should stay side by side and your lights should fill the space left.
 - In the Android app, scroll to DJ and tap a tag. It should play on the PC.
+- Plug in a TV or projector, hold the Windows key, press P and choose Extend. In Settings, open Second screen, choose a GIF or video under All the time, pick the screen and tick Show the second screen. It should fill that screen and loop.
+- On Second screen, choose a different GIF beside one of your tags, then press that tag's button. Its GIF should take over for at least four seconds, then the loop should come back.
+- In Settings, under DJ tags, tick Also play one by itself as songs change and choose Every song. Skip to another song in a browser or music player, but not Spotify: a tag should play a few seconds later.
 
 ## [0.1.2] - 2026-12-28
 

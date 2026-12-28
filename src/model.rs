@@ -1,5 +1,6 @@
 //! Settings: the lights, how they are connected, and how they behave.
 use crate::update::Updates;
+use crate::tiles::Size;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -197,9 +198,13 @@ pub struct Config {
     pub updates: Updates,
     pub phones: crate::remote::Phones,
     pub dj: crate::dj::Settings,
-    /// What the Home page shows, from top to bottom.
+    pub screen: crate::screen::Settings,
+    /// What the Home page shows, from left to right and top to bottom.
     #[serde(deserialize_with = "known_parts")]
     pub home: Vec<Part>,
+    /// How wide each part of Home is. The whole width if it isn't here.
+    #[serde(default, deserialize_with = "known_sizes")]
+    pub home_sizes: BTreeMap<Part, Size>,
     /// Guards the Settings page.
     pub lock: crate::guard::Lock,
     /// Colours the user chose for particular songs.
@@ -207,7 +212,7 @@ pub struct Config {
 }
 
 /// Something the Home page can show.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum Part {
     Stage,
     Music,
@@ -222,7 +227,10 @@ pub enum Part {
 impl Part {
     pub const ALL: [Part; 8] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj, Part::Tags];
     pub fn usual() -> Vec<Part> {
-        vec![Part::Stage, Part::Music, Part::Brightness, Part::Effects]
+        vec![Part::Stage, Part::Music, Part::Effects, Part::Brightness]
+    }
+    pub fn usual_sizes() -> BTreeMap<Part, Size> {
+        [(Part::Music, Size::Half), (Part::Effects, Size::Half)].into()
     }
     pub fn label(self) -> &'static str {
         ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags"][self as usize]
@@ -253,6 +261,12 @@ fn known_parts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Part>, D::E
     Ok(parts)
 }
 
+/// Leaves out what this version doesn't have.
+fn known_sizes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Part, Size>, D::Error> {
+    let all = BTreeMap::<String, serde_json::Value>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|(k, v)| Some((serde_json::from_value(k.into()).ok()?, serde_json::from_value(v).ok()?))).collect())
+}
+
 fn yes() -> bool {
     true
 }
@@ -274,7 +288,9 @@ impl Default for Config {
             updates: Updates::Auto,
             phones: Default::default(),
             dj: Default::default(),
+            screen: Default::default(),
             home: Part::usual(),
+            home_sizes: Part::usual_sizes(),
             lock: Default::default(),
             songs: BTreeMap::new(),
         }
@@ -386,5 +402,10 @@ mod tests {
         assert_eq!(c.home, [Part::Dj, Part::Stage]);
         assert_eq!(serde_json::from_str::<Config>("{}").unwrap().home, Part::usual());
         assert_eq!(serde_json::from_str::<Config>(r#"{"home":[]}"#).unwrap().home, []);
+        // Pages arranged before there were sizes look the same as they did.
+        assert!(c.home_sizes.is_empty());
+        let c: Config = serde_json::from_str(r#"{"home_sizes":{"Dj":"Half","Newer":"Half","Stage":"Tiny"}}"#).unwrap();
+        assert_eq!(c.home_sizes, [(Part::Dj, Size::Half)].into());
+        assert_eq!(serde_json::from_str::<Config>(&serde_json::to_string(&c).unwrap()).unwrap().home_sizes, c.home_sizes);
     }
 }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,19 +23,32 @@ pub struct Settings {
     pub recordings: Vec<String>,
     /// The colour of each one's button, by id.
     pub colours: BTreeMap<String, Rgb>,
+    /// The file each one shows on the second screen, by id.
+    pub pictures: BTreeMap<String, String>,
     /// Said at every blend, every second one, and so on.
     pub every: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { on: false, recorded: false, sentences: vec!["You're in the mix with SongLight".into()], voice: String::new(), recordings: vec![], colours: BTreeMap::new(), every: 2 }
+        Settings { on: false, recorded: false, sentences: vec!["You're in the mix with SongLight".into()], voice: String::new(), recordings: vec![], colours: BTreeMap::new(), pictures: BTreeMap::new(), every: 2 }
     }
 }
 
 impl Settings {
+    /// There is nothing to play.
+    pub fn is_empty(&self) -> bool {
+        self.recordings.is_empty() && self.sentences.iter().all(|w| w.trim().is_empty())
+    }
+
     fn ids(&self) -> impl Iterator<Item = String> + '_ {
         self.sentences.iter().map(|w| sentence_id(w)).chain(self.recordings.iter().map(|f| file_id(f)))
+    }
+
+    /// The id and name of each button.
+    pub fn buttons(&self) -> Vec<(String, &str)> {
+        let sentences = self.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| (sentence_id(w), w));
+        sentences.chain(self.recordings.iter().map(|f| (file_id(f), short(f)))).collect()
     }
 
     /// The colour chosen for this one, or else one by its place in the list.
@@ -45,10 +58,11 @@ impl Settings {
     }
 
     /// Gives new tags the colour used least, so buttons stay easy to tell apart, and
-    /// forgets the colours of ones that are gone.
+    /// forgets the colours and pictures of ones that are gone.
     pub fn colour_new(&mut self) {
         let ids: Vec<String> = self.ids().collect();
         self.colours.retain(|id, _| ids.contains(id));
+        self.pictures.retain(|id, _| ids.contains(id));
         for id in ids {
             if !self.colours.contains_key(&id) {
                 let used = |c: Rgb| self.colours.values().filter(|v| **v == c).count();
@@ -58,11 +72,16 @@ impl Settings {
         }
     }
 
-    /// Changes a sentence and keeps its colour.
+    /// Changes a sentence and keeps its colour and picture.
     pub fn rename(&mut self, i: usize, words: String) {
-        let colour = self.colour(&sentence_id(&self.sentences[i]));
+        let old = sentence_id(&self.sentences[i]);
+        let (colour, picture) = (self.colour(&old), self.pictures.get(&old).cloned());
         self.sentences[i] = words;
-        self.colours.insert(sentence_id(&self.sentences[i]), colour);
+        let id = sentence_id(&self.sentences[i]);
+        if let Some(p) = picture {
+            self.pictures.insert(id.clone(), p);
+        }
+        self.colours.insert(id, colour);
     }
 
     /// Whether other sounds would be needed.
@@ -116,6 +135,48 @@ pub const COLOURS: [(&str, Rgb); 8] = [
     ("Orange", [251, 146, 60]),
     ("Purple", [181, 148, 255]),
 ];
+
+/// Notices when another player moves on to its next song.
+#[derive(Default)]
+pub struct Changes {
+    /// The song that has been playing, and one that may be about to replace it.
+    now: Option<String>,
+    maybe: Option<(String, Instant)>,
+    count: u32,
+}
+
+impl Changes {
+    /// True when a tag is due: on the first change, then every so many. Players often show
+    /// half of a song's details first, so a new song has to stay for two seconds.
+    pub fn due(&mut self, song: Option<String>, every: u32, at: Instant) -> bool {
+        let Some(song) = song else {
+            self.maybe = None;
+            return false;
+        };
+        if self.now.as_ref() == Some(&song) {
+            self.maybe = None;
+            return false;
+        }
+        match &self.maybe {
+            Some((s, since)) if *s == song => {
+                if at.saturating_duration_since(*since) < Duration::from_secs(2) {
+                    return false;
+                }
+            }
+            _ => {
+                self.maybe = Some((song, at));
+                return false;
+            }
+        }
+        self.maybe = None;
+        if self.now.replace(song).is_none() {
+            // Music starting is not a change.
+            return false;
+        }
+        self.count += 1;
+        (self.count - 1) % every.max(1) == 0
+    }
+}
 
 /// Letters in the words. Longer ones get in the way of the music.
 pub const MOST: usize = 120;
@@ -367,6 +428,22 @@ mod tests {
         assert!(again.len() == 2 && Arc::ptr_eq(&again[1].song, &sounds[0].song));
         assert!(problem.starts_with("gone.wav could not be opened"), "{problem}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn songs_changing_in_another_player_are_noticed_once() {
+        let (mut c, start) = (Changes::default(), Instant::now());
+        // Each song for ten seconds, looking ten times a second.
+        let heard = |c: &mut Changes, from: u64, song: Option<&str>| {
+            (0..100).filter(|i| c.due(song.map(String::from), 2, start + Duration::from_millis(from * 1000 + i * 100))).count()
+        };
+        assert_eq!(heard(&mut c, 0, Some("A")), 0, "music starting is not a change");
+        assert!(!c.due(Some("half of B".into()), 2, start + Duration::from_secs(10)));
+        assert_eq!(heard(&mut c, 11, Some("B")), 1);
+        assert_eq!(heard(&mut c, 21, None), 0);
+        assert_eq!(heard(&mut c, 31, Some("B")), 0, "carrying on after a pause");
+        assert_eq!(heard(&mut c, 41, Some("C")), 0, "every second song");
+        assert_eq!(heard(&mut c, 51, Some("D")), 1);
     }
 
     #[test]

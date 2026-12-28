@@ -1,5 +1,6 @@
 mod dj;
 mod home;
+mod screen;
 mod settings;
 mod setup;
 
@@ -46,18 +47,21 @@ pub struct App {
     gate: settings::Gate,
     /// Choosing what Home shows.
     arranging: bool,
+    /// How tall each part of Home was when last drawn.
+    heights: std::collections::BTreeMap<songlight::model::Part, f32>,
+    /// What the second screen is showing.
+    picture: screen::Picture,
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
     choosing: bool,
-    /// Editing the DJ's tags.
-    tagging: bool,
     finding: String,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext, shared: Arc<Shared>) -> Self {
         style(&cc.egui_ctx);
+        screen::listen(&cc.egui_ctx, &shared);
         let saved = lock(&shared.cfg).clone();
         App {
             setup: (!saved.set_up).then(|| setup::Setup::new(&saved)),
@@ -66,9 +70,10 @@ impl App {
             tab: settings::Tab::Lights,
             gate: Default::default(),
             arranging: false,
+            heights: Default::default(),
+            picture: Default::default(),
             server: String::new(),
             choosing: false,
-            tagging: false,
             finding: String::new(),
             saved,
             save_check: Instant::now(),
@@ -106,6 +111,7 @@ impl eframe::App for App {
             (cfg.output.kind, cfg.output.port) = (out.kind, out.port);
         }
 
+        self.second_screen(&ui.ctx().clone(), &mut cfg);
         if let Some(s) = self.setup.take() {
             CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| page(ui, |ui| self.setup = self.setup_page(ui, s, &mut cfg, &live, &music)));
         } else {
@@ -138,7 +144,7 @@ impl App {
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
             Page::Show => self.show_page(ui, cfg, live, music, audio),
             Page::Dj => page(ui, |ui| self.dj_page(ui, cfg)),
-            Page::Home => page(ui, |ui| self.home_page(ui, cfg, live, music, audio)),
+            Page::Home => self.home_page(ui, cfg, live, music, audio),
             Page::Settings => page(ui, |ui| self.settings_page(ui, cfg, live, music)),
             Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
             Page::About => page(ui, |ui| self.about_page(ui, cfg)),
@@ -188,7 +194,7 @@ impl App {
     }
 
     fn show_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
-        let controls = 330.0;
+        let controls = if cfg.dj.tag.is_empty() { 330.0 } else { 430.0 };
         let height = (ui.available_height() - controls).max(180.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         self.stage(ui, rect, &resp, cfg, live);
@@ -211,6 +217,10 @@ impl App {
                     slider(ui, "Brightness", &mut cfg.brightness);
                 });
                 ui.add_space(16.0);
+                if !cfg.dj.tag.is_empty() {
+                    self.tag_panel(ui, cfg);
+                    ui.add_space(16.0);
+                }
                 match cfg.mode {
                     Mode::Auto => self.auto_controls(ui, cfg, live, music, audio),
                     Mode::Show => show_controls(ui, cfg),
@@ -1095,19 +1105,21 @@ fn show_choices(ui: &mut Ui, cfg: &mut Config) {
 }
 
 fn show_controls(ui: &mut Ui, cfg: &mut Config) {
-    show_choices(ui, cfg);
-    ui.add_space(6.0);
-    let Some(s) = shows::find(&cfg.show) else { return };
-    let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
-    ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
-    ui.add_space(8.0);
+    let now = shows::find(&cfg.show);
     ui.horizontal(|ui| {
         slider(ui, "Speed", &mut cfg.speed);
-        if s.follows_beat() {
+        if now.is_some_and(|s| s.follows_beat()) {
             ui.add_space(20.0);
             slider(ui, "Beat strength", &mut cfg.beat_strength);
         }
     });
+    ui.add_space(10.0);
+    show_choices(ui, cfg);
+    ui.add_space(6.0);
+    if let Some(s) = now {
+        let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
+        ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
+    }
 }
 
 fn slider(ui: &mut Ui, name: &str, v: &mut f32) {
@@ -1116,7 +1128,7 @@ fn slider(ui: &mut Ui, name: &str, v: &mut f32) {
             ui.set_min_width(92.0);
             ui.label(RichText::new(name).color(MUTED));
         });
-        ui.spacing_mut().slider_width = 200.0;
+        ui.spacing_mut().slider_width = (ui.available_width() - 60.0).clamp(80.0, 200.0);
         let mut pc = *v * 100.0;
         if ui.add(Slider::new(&mut pc, 0.0..=100.0).show_value(false).trailing_fill(true)).changed() {
             *v = pc / 100.0;
