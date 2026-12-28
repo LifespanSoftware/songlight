@@ -42,3 +42,4 @@ polkit.addRule(function (action, subject) {
 });
 END
 
+[ -n "$ROOT" ] || nmcli connection reload

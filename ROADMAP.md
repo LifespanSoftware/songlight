@@ -36,13 +36,20 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Mix music from Plex, and from Navidrome and other Subsonic servers, as Jellyfin does now.
 - Choose which speakers or headphones it plays through.
 
+## SongLight Box
+
+- Send the lights set up on the PC to a box, and back.
+- The DJ on a box, playing through its own speakers.
+- Choose the password of the Wi-Fi it makes for itself.
+- Hear the beat with a USB microphone on the box.
+
 ## Shows
 
 - Groups, such as front and back, with different effects.
 - Make and save your own light shows.
 - Saved scenes on number keys.
 - A look for each playlist.
-- Schedules, such as a calm show at sunset or a gentle wake-up. The PC has to be on.
+- Schedules, such as a calm show at sunset or a gentle wake-up. The PC or a SongLight Box has to be on.
 - Strobe, off by default, with a photosensitivity warning.
 - Run from the notification area and start with Windows.
 - MIDI controllers and Stream Deck.

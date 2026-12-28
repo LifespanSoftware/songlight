@@ -1,6 +1,6 @@
 # SongLight
 
-DMX colour control for Windows that follows the music playing in Spotify and other apps.
+DMX colour control for Windows, Raspberry Pi and Proxmox that follows the music playing in Spotify and other apps.
 
 ![SongLight in automatic mode](docs/screenshot.png)
 
@@ -9,6 +9,7 @@ DMX colour control for Windows that follows the music playing in Spotify and oth
 - **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music.
 - **Colour mode** sets all the lights, or one at a time.
 - **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
+- **No PC needed**: a [SongLight Box](docs/BOX.md) runs the lights from a Raspberry Pi or a Proxmox container, worked from your phone or your PC over Wi-Fi.
 - **Any mix of lights**, from 3 channels up, on one 512-channel DMX universe.
 - **Works with** Open DMX USB, Enttec DMX USB Pro, Art-Net and sACN. It finds USB adapters and Art-Net boxes, and changes between them with one press.
 
@@ -45,6 +46,10 @@ The app also starts, skips and stops the DJ, and works Spotify and other players
 To follow the phone's music, turn on **Lights follow what this phone plays**. Android needs notification access for that, because it is the only way an app can see the current song. SongLight never reads notifications. The beat comes from the phone's microphone: the phone works out how loud the sound is and sends only that.
 
 Pairing uses SPAKE2, so nobody listening on the network can work out the code, and five wrong tries cancel it. Everything after that is encrypted with AES-256-GCM. The PC only answers devices on private networks, only while the switch is on, and you can remove a phone at any time.
+
+## SongLight Box
+
+A Raspberry Pi or Proxmox container that your DMX adapter plugs into, so the PC doesn't have to be nearby or even on. It runs all the effects and light shows itself, worked from the Android app. When you open SongLight on your PC and choose the box, the PC takes over. [How to set one up](docs/BOX.md).
 
 ## How it hears the music
 

@@ -30,6 +30,12 @@ if (Test-Path android\out\SongLight-unsigned.apk) {
     $files += 'SongLight-Android.apk'
 }
 
+# The same goes for SongLight Box, for Raspberry Pi and Proxmox.
+if (Test-Path box\out\songlight-box-x86_64) {
+    Copy-Item box\out\songlight-box-* dist
+    $files += (Get-ChildItem dist\songlight-box-*).Name
+}
+
 $sums = foreach ($f in $files) {
     '{0}  {1}' -f (Get-FileHash "dist\$f" -Algorithm SHA256).Hash.ToLower(), $f
 }

@@ -7,6 +7,10 @@ fn main() {
     let mut cfg = Config::default();
     cfg.phones.on = true;
     let shared = Shared::new(cfg);
+    if std::env::var_os("BOX").is_some() {
+        let mut h = lock(&shared.host);
+        (h.on, h.web_port) = (true, 8080);
+    }
     let s = shared.clone();
     thread::spawn(move || songlight::run_output(s));
     let s = shared.clone();

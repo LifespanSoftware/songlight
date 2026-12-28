@@ -37,6 +37,10 @@ CONTROL IT FROM AN ANDROID PHONE
 3. On the same Wi-Fi, choose this PC in the app and type the code shown.
 4. The app also starts and stops the DJ, and skips songs on the PC.
 
+WITHOUT A CABLE TO THE PC
+A Raspberry Pi or Proxmox server can hold the DMX adapter, and this PC reaches
+it over Wi-Fi. See docs/BOX.md at the address below.
+
 GOOD TO KNOW
 - Press Customise on Home to choose what it shows.
 - To stop accidental changes, open Settings, Lock and set a PIN or use

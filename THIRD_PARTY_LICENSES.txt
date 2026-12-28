@@ -9,6 +9,7 @@ aes-gcm 0.10.3: Apache-2.0 OR MIT
 ahash 0.8.17: MIT OR Apache-2.0
 arrayvec 0.7.9: MIT OR Apache-2.0
 base64 0.22.1: MIT OR Apache-2.0
+bitflags 1.3.2: MIT/Apache-2.0
 bitflags 2.13.2: MIT OR Apache-2.0
 block-buffer 0.10.4: MIT OR Apache-2.0
 bytemuck 1.25.2: Zlib OR Apache-2.0 OR MIT
@@ -63,6 +64,7 @@ itertools 0.15.0: MIT OR Apache-2.0
 itoa 1.0.19: MIT OR Apache-2.0
 kurbo 0.13.2: Apache-2.0 OR MIT
 lazy_static 1.5.1: MIT OR Apache-2.0
+libc 0.2.192: MIT OR Apache-2.0
 libloading 0.8.9: ISC
 linebender_resource_handle 0.1.1: Apache-2.0 OR MIT
 litrs 1.1.0: MIT OR Apache-2.0
@@ -72,6 +74,7 @@ memchr 2.8.4: Unlicense OR MIT
 miniz_oxide 0.8.9: MIT OR Zlib OR Apache-2.0
 miniz_oxide 0.9.1: MIT OR Zlib OR Apache-2.0
 moxcms 0.8.2: BSD-3-Clause OR Apache-2.0
+nix 0.26.4: MIT
 nohash-hasher 0.2.0: Apache-2.0 OR MIT
 num-bigint 0.4.8: MIT OR Apache-2.0
 num-complex 0.4.6: MIT OR Apache-2.0
@@ -163,6 +166,7 @@ zerofrom-derive 0.1.8: Unicode-3.0
 zmij 1.0.23: MIT
 zune-core 0.5.6: MIT OR Apache-2.0 OR Zlib
 zune-jpeg 0.5.19: MIT OR Apache-2.0 OR Zlib
+musl libc (in SongLight Box): MIT
 
 ==============================================================================
 Used by: adler2
@@ -3648,7 +3652,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Used by: itoa, litrs, proc-macro2, quote, serde, serde_core, serde_derive, serde_json, syn, thiserror, thiserror-impl, unicode-ident
+Used by: itoa, libc, litrs, proc-macro2, quote, serde, serde_core, serde_derive, serde_json, syn, thiserror, thiserror-impl, unicode-ident
 ==============================================================================
 
 Apache License
@@ -3827,6 +3831,36 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 
 END OF TERMS AND CONDITIONS
+
+==============================================================================
+Used by: libc
+==============================================================================
+
+Copyright (c) The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 Used by: libloading
@@ -4227,6 +4261,32 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+Used by: nix
+==============================================================================
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Carl Lerche + nix-rust Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ==============================================================================
 Used by: nohash-hasher
@@ -6898,6 +6958,30 @@ Copyright (c) Emil Ernerfeldt and the egui contributors
 Copyright (c) The AccessKit Authors
 Copyright (c) The profiling contributors
 and the authors of the packages named above
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+Used by: musl libc
+==============================================================================
+
+Copyright (c) 2005-2020 Rich Felker, et al.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
