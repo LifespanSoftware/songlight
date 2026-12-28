@@ -38,7 +38,7 @@ DJ can also fill a private Spotify playlist. Spotify plays it, because its rules
 ## Phone app
 
 1. In SongLight on the PC, open **Phone** and turn on **Let paired phones control the lights**. If Windows asks about network access, allow private networks.
-2. On an Android phone (8 or later), download `SongLight-Android.apk` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest) and open it. Android asks you to allow installs from your browser first.
+2. On an Android phone (8 or later), point the camera at the code on the PC's Phone page, or download `SongLight-Android.apk` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest). Open the file. Android asks you to allow installs from your browser first.
 3. With the phone on the same Wi-Fi, choose the PC and type the six-digit code it shows.
 
 The app also starts, skips and stops the DJ, and works Spotify and other players on the PC. If your speakers play late, as Bluetooth ones do, move **Lights wait** until the lights match the beat.
