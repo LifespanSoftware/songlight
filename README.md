@@ -25,6 +25,10 @@ SongLight is new. If your adapter or lights don't behave, please [open an issue]
 
 SongLight opens on **Home**. Press **Customise** to choose what it shows and in what order. Your lights and how they connect are in **Settings**, which you can lock with a PIN or Windows Hello. The lock is there to prevent accidents: anyone signed in to the PC could still delete SongLight's settings file.
 
+## Jellyfin
+
+On **Jellyfin**, connect to your own server with a short code, then control any Jellyfin player signed in as you: a browser, a TV or a phone. Find music and play it, pause, skip, move through the song and change the volume. You can add the controls to **Home** too. The lights follow music that plays through this PC, so they won't hear a TV or phone elsewhere.
+
 ## Second screen
 
 Plug a TV or projector into the PC and SongLight can loop a GIF, video or picture on it. Each DJ tag can show its own while it plays. Set it up in **Settings**, under **Second screen**. A video's own sound isn't played.

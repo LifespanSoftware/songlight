@@ -13,9 +13,6 @@ impl App {
                 cfg.dj.folder = f;
             }
         }
-        if let Some(found) = lock(&self.shared.jellyfin).found.take() {
-            cfg.dj.jellyfin = found;
-        }
         // Files can also be dropped onto the window.
         let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
         if let Some(p) = dropped.first() {
@@ -116,56 +113,10 @@ impl App {
     }
 
     fn jellyfin_picker(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        if !self.jellyfin_connect(ui, cfg) {
+            return;
+        }
         let j = &mut cfg.dj.jellyfin;
-        let phase = lock(&self.shared.jellyfin).phase.clone();
-        if !j.connected() {
-            match phase {
-                jellyfin::Phase::Code(code) => {
-                    Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(24, 18)).show(ui, |ui| {
-                        ui.label("In Jellyfin, press your user picture, then Quick Connect, and type");
-                        ui.label(RichText::new(code).size(48.0));
-                        if let Ok(a) = jellyfin::tidy(&self.server) {
-                            ui.hyperlink_to("Open that page", format!("{a}/web/#/quickconnect"));
-                        }
-                    });
-                    ui.add_space(8.0);
-                    if ui.button("Cancel").clicked() {
-                        lock(&self.shared.jellyfin).cancel();
-                    }
-                }
-                phase => {
-                    let busy = phase == jellyfin::Phase::Finding;
-                    ui.label(RichText::new("The address you use to open Jellyfin.").color(MUTED));
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let r = ui.add(TextEdit::singleline(&mut self.server).background_color(CONTROL).hint_text("192.168.1.20:8096").desired_width(280.0).margin(Margin::symmetric(8, 8)));
-                        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        let b = ui.add_enabled(!busy && !self.server.trim().is_empty(), Button::new(if busy { "Connecting" } else { "Connect" }).min_size(vec2(90.0, 34.0)));
-                        if (enter || b.clicked()) && !busy {
-                            jellyfin::connect(&self.shared, &self.server);
-                        }
-                    });
-                    if let jellyfin::Phase::Failed(e) = phase {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(e).color(WARN));
-                    }
-                }
-            }
-            return;
-        }
-
-        ui.horizontal(|ui| {
-            ui.label(format!("Connected to {} as {}", j.server, j.user));
-            if ui.button("Disconnect").clicked() {
-                jellyfin::disconnect(j);
-                self.server = j.address.clone();
-                *j = Default::default();
-                lock(&self.shared.jellyfin).lists = None;
-            }
-        });
-        if !j.connected() {
-            return;
-        }
         ui.add_space(6.0);
         let (lists, looking) = {
             let st = lock(&self.shared.jellyfin);

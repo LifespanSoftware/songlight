@@ -99,6 +99,15 @@ impl App {
             Part::Tags => {
                 self.tag_panel(ui, cfg);
             }
+            Part::Jellyfin => {
+                ui.label(RichText::new("Jellyfin").color(MUTED));
+                ui.add_space(4.0);
+                if cfg.dj.jellyfin.connected() {
+                    self.jellyfin_remote(ui, cfg);
+                } else if ui.button("Connect to Jellyfin").clicked() {
+                    self.page = Page::Jellyfin;
+                }
+            }
             Part::Dj => {
                 ui.label(RichText::new("DJ").color(MUTED));
                 ui.add_space(4.0);

@@ -222,10 +222,11 @@ pub enum Part {
     Colours,
     Dj,
     Tags,
+    Jellyfin,
 }
 
 impl Part {
-    pub const ALL: [Part; 8] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj, Part::Tags];
+    pub const ALL: [Part; 9] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj, Part::Tags, Part::Jellyfin];
     pub fn usual() -> Vec<Part> {
         vec![Part::Stage, Part::Music, Part::Effects, Part::Brightness]
     }
@@ -233,7 +234,7 @@ impl Part {
         [(Part::Music, Size::Half), (Part::Effects, Size::Half)].into()
     }
     pub fn label(self) -> &'static str {
-        ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags"][self as usize]
+        ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags", "Jellyfin"][self as usize]
     }
     pub fn about(self) -> &'static str {
         [
@@ -245,6 +246,7 @@ impl Part {
             "Turn every light one colour",
             "Start, skip and stop your own mix",
             "Buttons that play your sentences and sound files",
+            "What a Jellyfin player is playing, and buttons for it",
         ][self as usize]
     }
 }

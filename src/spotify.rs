@@ -125,7 +125,7 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 /// Makes text safe to put in a web address.
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
