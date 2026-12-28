@@ -1,0 +1,62 @@
+name: Temporary screen-off check
+on:
+  push:
+    branches: [claude/practical-brown-j8uq52]
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [with, without]
+        copy: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          unset JAVA_TOOL_OPTIONS
+          H=android/src/com/lifespansoftware/songlight/Hub.java
+          sed -i 's|^            } catch (IOException . RuntimeException e) {|&\n                android.util.Log.i("SLT", "link ended " + e);|; s|^    private void set(String phase, String problem) {|&\n        android.util.Log.i("SLT", "phase " + phase);|' $H
+          sed -i 's|^            public void onCapabilitiesChanged.*|&\n                android.util.Log.i("SLT", "wifi " + n + " " + c);|; s|^            public void onLost.*|&\n                android.util.Log.i("SLT", "wifi lost " + n);|' $H
+          [ ${{ matrix.kind }} = with ] || sed -i 's|net.bindProcessToNetwork(.*;|;|' $H
+          git diff | grep '^[+-]'
+          android/build.sh
+          cargo build -q --locked --example headless
+          python3 - <<'P'
+          s = open('android/emulator-test.sh').read()
+          s = s[:s.index('adb shell input keyevent KEYCODE_POWER; sleep 20')]
+          s = s.replace('&& echo "SHOT $1 $(base64 -w0 "out/shots/$1.jpg")"', '|| true').replace('sleep 6; shot 1-find', 'sleep 6')
+          s += r'''
+          bad=0
+          for i in $(seq 8); do
+            adb shell input keyevent KEYCODE_SLEEP; t0=$(date +%s); sleep 20
+            col=$((i % 2)); [ $col = 1 ] && c=-16776961 || c=-65536
+            adb shell am start -n songlight.testplayer/.Player --es title "Song$i" --ei colour $c > /dev/null
+            got=no; for _ in $(seq 60); do tail -1 out/pc.log | grep -q "song Some(\"Song$i " && { got=$(($(date +%s) - t0 - 20)); break; }; sleep 1; done
+            echo "RESULT round $i after screen off: $got"
+            [ "$got" = no ] && { bad=1; adb shell dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | cut -c1-400; }
+            adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4
+          done
+          adb logcat -d -v time -s SLT AndroidRuntime:E | cut -c1-330
+          grep -oE "^phones .{60}" out/pc.log | uniq -c
+          echo "RESULT bad $bad"
+          '''.replace('\n          ', '\n')
+          open('android/tmp-test.sh', 'w').write(s)
+          P
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/avds"; mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-35;default;x86_64'
+          sdkmanager --install emulator "$image" > /dev/null
+          echo no | avdmanager create avd -n test -k "$image" -d pixel_6 > /dev/null
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
+          timeout 60 adb wait-for-device
+          timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          sleep 15
+          command -v ffmpeg > /dev/null || { sudo apt-get update -q; sudo apt-get install -yq ffmpeg; } > /dev/null
+          bash android/tmp-test.sh
