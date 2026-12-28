@@ -12,6 +12,7 @@ pub mod music;
 pub mod palette;
 pub mod remote;
 pub mod shows;
+pub mod tiles;
 pub mod spotify;
 pub mod update;
 pub mod web;

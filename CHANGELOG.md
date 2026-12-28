@@ -19,6 +19,7 @@ the next day's if that one is already out.
 
 - DJ tags: a button for every sentence and sound file. Press one and it plays over the music on the next beat, and press it again to stop it. They're on Show, on DJ and in the Android app, and you can add them to Home.
 - Each DJ tag has its own colour. Change it in Settings, under DJ tags.
+- Arrange Home however you like: press Customise, drag the parts around, and make each one a third, half, two thirds or the full width. The page uses the whole window, and the picture of your lights grows or shrinks to fit.
 
 ### Try it
 
@@ -27,6 +28,7 @@ the next day's if that one is already out.
 - With three or more lights, choose Chase. At 50% the light moves once a beat, and at 100% twice.
 - In Settings, open DJ tags and add a second sentence and a sound file. Open Show, play music in a browser, and press each button: it should play, light up in its own colour, and stop when pressed again.
 - In Settings, under DJ tags, press the coloured square beside a tag and choose another colour. Its button should change on the PC and in the Android app.
+- On Home, press Customise. Drag a part next to another, set both to 1/2, and press Done. Make the window bigger and smaller: the parts should stay side by side and your lights should fill the space left.
 - In the Android app, scroll to DJ and tap a tag. It should play on the PC.
 - In Settings, under DJ tags, tick Also play one by itself as songs change and choose Every song. Skip to another song in a browser or music player, but not Spotify: a tag should play a few seconds later.
 

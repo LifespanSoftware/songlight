@@ -246,6 +246,7 @@ impl App {
             (d.progress(), d.finding)
         };
         let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
+        let wide = ui.available_width() > 660.0;
 
         ui.horizontal(|ui| {
             if v.on {
@@ -268,9 +269,15 @@ impl App {
                     ask(Ask::Start);
                 }
             }
-            ui.add_space(12.0);
-            slider(ui, "Volume", &mut cfg.dj.volume);
+            if wide {
+                ui.add_space(12.0);
+                slider(ui, "Volume", &mut cfg.dj.volume);
+            }
         });
+        if !wide {
+            ui.add_space(6.0);
+            slider(ui, "Volume", &mut cfg.dj.volume);
+        }
         ui.add_space(6.0);
         ui.label(RichText::new(v.about).color(if v.warn { WARN } else { MUTED }));
         if all == 0 && !finding && ui.button("Look again").clicked() {

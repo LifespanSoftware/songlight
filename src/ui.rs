@@ -46,6 +46,8 @@ pub struct App {
     gate: settings::Gate,
     /// Choosing what Home shows.
     arranging: bool,
+    /// How tall each part of Home was when last drawn.
+    heights: std::collections::BTreeMap<songlight::model::Part, f32>,
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
@@ -64,6 +66,7 @@ impl App {
             tab: settings::Tab::Lights,
             gate: Default::default(),
             arranging: false,
+            heights: Default::default(),
             server: String::new(),
             choosing: false,
             finding: String::new(),
@@ -135,7 +138,7 @@ impl App {
         CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| match self.page {
             Page::Show => self.show_page(ui, cfg, live, music, audio),
             Page::Dj => page(ui, |ui| self.dj_page(ui, cfg)),
-            Page::Home => page(ui, |ui| self.home_page(ui, cfg, live, music, audio)),
+            Page::Home => self.home_page(ui, cfg, live, music, audio),
             Page::Settings => page(ui, |ui| self.settings_page(ui, cfg, live, music)),
             Page::Phone => page(ui, |ui| self.phone_page(ui, cfg)),
             Page::About => page(ui, |ui| self.about_page(ui, cfg)),
@@ -1117,7 +1120,7 @@ fn slider(ui: &mut Ui, name: &str, v: &mut f32) {
             ui.set_min_width(92.0);
             ui.label(RichText::new(name).color(MUTED));
         });
-        ui.spacing_mut().slider_width = 200.0;
+        ui.spacing_mut().slider_width = (ui.available_width() - 60.0).clamp(80.0, 200.0);
         let mut pc = *v * 100.0;
         if ui.add(Slider::new(&mut pc, 0.0..=100.0).show_value(false).trailing_fill(true)).changed() {
             *v = pc / 100.0;
