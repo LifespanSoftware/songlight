@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [with, without]
-        copy: [1, 2, 3, 4]
+        kind: [with]
+        copy: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,16 +32,20 @@ jobs:
           s = s.replace('&& echo "SHOT $1 $(base64 -w0 "out/shots/$1.jpg")"', '|| true').replace('sleep 6; shot 1-find', 'sleep 6')
           s += r'''
           bad=0
-          for i in $(seq 8); do
+          for i in $(seq 2); do
             adb shell input keyevent KEYCODE_SLEEP; t0=$(date +%s); sleep 20
             col=$((i % 2)); [ $col = 1 ] && c=-16776961 || c=-65536
             adb shell am start -n songlight.testplayer/.Player --es title "Song$i" --ei colour $c > /dev/null
-            got=no; for _ in $(seq 60); do tail -1 out/pc.log | grep -q "song Some(\"Song$i " && { got=$(($(date +%s) - t0 - 20)); break; }; sleep 1; done
+            got=no; for _ in $(seq 15); do tail -1 out/pc.log | grep -q "song Some(\"Song$i " && { got=$(($(date +%s) - t0 - 20)); break; }; sleep 1; done
             echo "RESULT round $i after screen off: $got"
-            [ "$got" = no ] && { bad=1; adb shell dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | cut -c1-400; }
+            echo "STATE pid $(adb shell pidof $app)"
+            adb shell dumpsys activity services $app | grep -E "ServiceRecord|isForeground|foregroundServiceType|startRequested|crash" | sed 's/^/STATE /'
+            adb shell dumpsys activity processes $app | grep -E "ProcessRecord|procState|curProcState|frozen|Frozen|oom adj|setProcState" | head -20 | sed 's/^/STATE /'
+            adb shell dumpsys activity exit-info $app | head -30 | sed 's/^/STATE /'
+            [ "$got" = no ] && bad=1
             adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4
           done
-          adb logcat -d -v time -s SLT AndroidRuntime:E | cut -c1-330
+          adb logcat -d -b all -v time | grep -iE 'songlight|SLT|am_|freez|lowmem|doze|force.stop|killing' | grep -v 'wifi 10' | tail -400 | cut -c1-260 | sed 's/^/LOG /'
           grep -oE "^phones .{60}" out/pc.log | uniq -c
           echo "RESULT bad $bad"
           '''.replace('\n          ', '\n')
