@@ -1099,19 +1099,21 @@ fn show_choices(ui: &mut Ui, cfg: &mut Config) {
 }
 
 fn show_controls(ui: &mut Ui, cfg: &mut Config) {
-    show_choices(ui, cfg);
-    ui.add_space(6.0);
-    let Some(s) = shows::find(&cfg.show) else { return };
-    let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
-    ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
-    ui.add_space(8.0);
+    let now = shows::find(&cfg.show);
     ui.horizontal(|ui| {
         slider(ui, "Speed", &mut cfg.speed);
-        if s.follows_beat() {
+        if now.is_some_and(|s| s.follows_beat()) {
             ui.add_space(20.0);
             slider(ui, "Beat strength", &mut cfg.beat_strength);
         }
     });
+    ui.add_space(10.0);
+    show_choices(ui, cfg);
+    ui.add_space(6.0);
+    if let Some(s) = now {
+        let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
+        ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
+    }
 }
 
 fn slider(ui: &mut Ui, name: &str, v: &mut f32) {

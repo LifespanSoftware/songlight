@@ -14,15 +14,20 @@ the next day's if that one is already out.
 - Light shows that don't follow the beat can run up to four times their usual pace, up from double. Flickering and twinkling ones still stop at double.
 - DJ tags are now set up in Settings, under DJ tags. You can have up to 12 sentences as well as your sound files.
 - DJ tags play over music from any player on the PC except Spotify, not just your own mix. They can play by themselves as its songs change too.
+- Party light shows no longer repeat one movement. Most change to a new one every eight bars, and all the lights hit together when the beat drops.
+- Speed now works on party light shows with music playing. Slow speeds move on every other beat, and with eight or more lights, chases move twice on every beat at high speeds.
 
 ### Added
 
 - DJ tags: a button for every sentence and sound file. Press one and it plays over the music on the next beat, and press it again to stop it. They're on Show, on DJ and in the Android app, and you can add them to Home.
 - Each DJ tag has its own colour. Change it in Settings, under DJ tags.
 - Arrange Home however you like: press Customise, drag the parts around, and make each one a third, half, two thirds or the full width. The page uses the whole window, and the picture of your lights grows or shrinks to fit.
+- Eleven more light shows: Rave, Eighties, Latin, Comet, Sunrise, Forest, Lava lamp, Storm, New Year, Winter and Carnival.
 
 ### Try it
 
+- Play dance music, open Show, choose Light shows and pick Club. After about eight bars the lights should change from a chase to swapping colours, then later open out from the middle.
+- Pick Comet, then Storm. One should glide across with a tail, and the other should flash like lightning now and then.
 - Play a song, open Show and choose Automatic with Flow. Move Speed from 50% to 100%: the colours should change much quicker.
 - Choose Pulse with Speed at 100%. The colour should change on every beat.
 - With three or more lights, choose Chase. At 50% the light moves once a beat, and at 100% twice.
