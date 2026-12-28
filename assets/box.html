@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SongLight Box</title>
+<style>
+:root { --room: #0d0d10; --panel: #18181c; --control: #2b2b32; --line: #3a3a43; --text: #eceae5; --muted: #a4a2a0; --warn: #ffa85c; }
+* { box-sizing: border-box; }
+html { background: var(--room); color: var(--text); font: 16px/1.45 system-ui, sans-serif; color-scheme: dark; }
+body { margin: 0; }
+main { max-width: 600px; margin: 0 auto; padding: 28px 20px 60px; }
+h1 { font-size: 26px; font-weight: 500; margin: 0; line-height: 1.2; }
+h2 { font-size: 19px; font-weight: 500; margin: 0 0 6px; }
+p { margin: 0 0 12px; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.warn { color: var(--warn); }
+button, input, select { font: inherit; color: inherit; border: 0; border-radius: 8px; min-height: 48px; }
+button { padding: 0 16px; background: var(--control); }
+button:active { background: var(--line); }
+button.main { background: var(--text); color: var(--room); }
+button:disabled { opacity: .5; }
+input, select { width: 100%; color: var(--text); padding: 0 14px; background: #101013; border: 1px solid var(--line); }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+label { display: block; color: var(--muted); }
+section { padding: 24px 0; border-top: 1px solid var(--control); }
+header { padding-bottom: 20px; }
+.row { display: flex; gap: 10px; align-items: end; margin: 12px 0; }
+.row > .grow { flex: 1; min-width: 0; }
+.item { background: var(--panel); border-radius: 8px; padding: 12px 14px; margin: 10px 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.item > div { min-width: 0; overflow-wrap: anywhere; }
+.item p { margin: 0; }
+.light { display: grid; grid-template-columns: 1fr 86px; gap: 10px; align-items: end; }
+.light .wide { grid-column: 1 / -1; }
+.digits { font-size: 42px; letter-spacing: .2em; font-variant-numeric: tabular-nums; margin: 8px 0; }
+#pin { font-size: 28px; letter-spacing: .2em; height: 64px; }
+a { color: #8abeff; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="name">SongLight Box</h1><p id="summary" class="muted" role="status" style="margin:6px 0 0"></p></header>
+  <p id="problem" class="warn" role="alert" hidden></p>
+
+  <form id="door" hidden>
+    <h2 id="doorTitle"></h2>
+    <p class="muted" id="doorAbout"></p>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+    <div class="row"><button class="main grow" id="doorButton"></button></div>
+  </form>
+
+  <div id="inside" hidden>
+    <section id="wifi" hidden>
+      <h2>Wi-Fi</h2>
+      <p id="wifiNow" class="muted"></p>
+      <p id="wifiProblem" class="warn"></p>
+      <details id="wifiChange">
+        <summary style="padding:8px 0;cursor:pointer">Choose a Wi-Fi</summary>
+        <form id="join">
+          <div class="row"><label class="grow">Your Wi-Fi<select id="ssid"></select></label><button type="button" id="look">Look again</button></div>
+          <label id="hiddenRow" hidden>Its name, exactly as it's written<input id="hiddenName" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></label>
+          <label id="passwordRow" style="margin-top:10px">Its password<input id="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="63"></label>
+          <div class="row"><button class="main grow" id="joinButton">Join</button></div>
+        </form>
+        <p class="muted" id="leaving">Your phone will leave the SongLight Wi-Fi. Go back to your own Wi-Fi, then open the SongLight app. If the SongLight Wi-Fi comes back after a minute, the password didn't work.</p>
+      </details>
+    </section>
+
+    <section>
+      <h2>DMX adapter</h2>
+      <p id="adapter"></p>
+      <div id="ports"></div>
+      <button id="swap" hidden></button>
+    </section>
+
+    <section>
+      <h2>Lights</h2>
+      <p class="muted" id="lightsAbout"></p>
+      <form id="row">
+        <div class="row">
+          <label style="width:110px">How many<input id="count" type="number" inputmode="numeric" min="1" max="170" value="4"></label>
+          <label class="grow">What they use<select id="kind"></select></label>
+        </div>
+        <p class="muted">The light's manual or display says how many channels, for example 7CH. If two fit, try either: Test shows if it's right.</p>
+        <button id="rowButton">Set up these lights</button>
+      </form>
+      <div id="lights" style="margin-top:18px"></div>
+      <div class="row"><button id="add">Add a light</button><button class="main" id="save" hidden>Save changes</button></div>
+    </section>
+
+    <section>
+      <h2>Phones</h2>
+      <p class="muted">Install the SongLight app on an Android phone on the same Wi-Fi, choose <b id="name2"></b>, then type a code from here.</p>
+      <div id="code" hidden><p class="digits" id="digits"></p><p class="muted" id="left"></p></div>
+      <p class="warn" id="note"></p>
+      <button class="main" id="pair">Pair a phone</button>
+      <div id="phones"></div>
+    </section>
+
+    <section>
+      <h2>PIN</h2>
+      <form id="newPin" class="row"><label class="grow">New PIN, 4 to 8 numbers<input id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label><button>Change</button></form>
+    </section>
+    <p class="muted" style="font-size:14px">SongLight <span id="version"></span>. Copyright © 2026 <a href="https://lifespansoftware.com/">LifespanSoftware.com</a>. <a href="/licences">Licences</a></p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+let now = null, draft = null, timer = 0, lost = 0
+
+function el(tag, props = {}, ...inside) {
+  const e = Object.assign(document.createElement(tag), props)
+  e.append(...inside)
+  return e
+}
+function say(problem) { $('problem').textContent = problem || ''; $('problem').hidden = !problem }
+
+async function act(what) {
+  say('')
+  try {
+    const r = await fetch('/do', { method: 'POST', headers: { 'X-SongLight': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(what) })
+    const a = await r.json()
+    if (a.problem) { say(a.problem); $('problem').scrollIntoView({ block: 'center' }) }
+    refresh()
+    return r.ok
+  } catch { say("Can't reach the box. Check it's on and you're on the same Wi-Fi.") }
+  return false
+}
+
+async function refresh() {
+  clearTimeout(timer)
+  try {
+    const s = await (await fetch('/state', { cache: 'no-store' })).json()
+    if (lost > 1) say('')
+    lost = 0
+    now = s
+    draw()
+  } catch {
+    if (++lost > 1) say(now && now.wifi && now.wifi.own ? "Your phone has left the SongLight Wi-Fi. Go back to your own Wi-Fi, then open the SongLight app." : "Can't reach the box. Trying again.")
+  }
+  timer = setTimeout(refresh, 2000)
+}
+
+// Rebuilds a part only when it changes, so nothing jumps while someone is using it.
+function rebuild(box, data, make) {
+  const key = JSON.stringify(data)
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  box.replaceChildren(...make())
+}
+
+function draw() {
+  $('name').textContent = now.name
+  $('door').hidden = now.open
+  $('inside').hidden = !now.open
+  if (!now.open) {
+    $('summary').textContent = ''
+    $('doorTitle').textContent = now.new ? 'Choose a PIN' : 'Type the PIN'
+    $('doorAbout').textContent = now.new ? "It stops other people on your Wi-Fi changing your lights. Use 4 to 8 numbers you'll remember." : ''
+    $('doorButton').textContent = now.new ? 'Save PIN' : 'Open'
+    $('doorButton').disabled = now.wait > 0
+    if (now.wait) say(`Too many wrong PINs. Try again in ${now.wait} seconds.`)
+    return
+  }
+  const using = now.ports.find(p => p.using)
+  $('summary').textContent = now.pc ? 'A PC is running the lights' : !using ? 'No DMX adapter in use' : !now.ok ? '' : now.dark ? 'The lights are blacked out' : 'Running the lights'
+  $('name2').textContent = now.name
+  $('version').textContent = now.version
+  drawWifi()
+
+  $('adapter').textContent = now.output || (now.checking ? 'Checking which kind it is' : using ? '' : now.ports.length ? 'Choose the one your lights are plugged into.' : 'Plug your USB DMX adapter into the box. It appears here within a few seconds.')
+  $('adapter').className = now.output ? 'warn' : 'muted'
+  $('adapter').hidden = !$('adapter').textContent
+  rebuild($('ports'), [now.ports, now.pro, now.checking], () => now.ports.map(p => el('div', { className: 'item' },
+    el('div', {}, el('p', { textContent: p.name }), el('p', { className: 'muted', textContent: p.using ? (now.pro ? 'In use, as DMX USB Pro' : 'In use, as Open DMX USB') : p.id })),
+    ...(p.using ? [] : [el('button', { textContent: 'Use', disabled: !!now.checking, onclick: () => act({ do: 'use', port: p.id }) })]))))
+  $('swap').hidden = !using
+  $('swap').textContent = now.pro ? 'Lights not working? Try it as Open DMX USB' : 'Lights not working? Try it as DMX USB Pro'
+
+  if (!$('kind').options.length) $('kind').append(...now.kinds.map(([name], i) => el('option', { value: i, textContent: name, selected: i === 5 })))
+  $('rowButton').textContent = now.setUp ? 'Replace my lights with these' : 'Set up these lights'
+  $('lightsAbout').textContent = now.setUp ? 'Set each light to its number, using the buttons and display on the light. It may show as A001 or d001.' : 'Tell the box what lights you have. If they are not all the same, start with one kind and change the others below.'
+  if (!draft) drawLights()
+
+  $('code').hidden = !now.code
+  if (now.code) { $('digits').textContent = now.code.digits; $('left').textContent = `Type this into the app within ${Math.ceil(now.code.left / 60)} minutes. It works once.` }
+  $('note').textContent = now.problem || now.note
+  $('pair').textContent = now.code ? 'New code' : 'Pair a phone'
+  rebuild($('phones'), now.phones, () => now.phones.map(p => el('div', { className: 'item' },
+    el('div', {}, el('p', { textContent: p.name }), el('p', { className: 'muted', textContent: p.here ? 'Connected' : 'Not connected now' })),
+    el('button', { textContent: 'Remove', onclick: () => confirm(`Remove ${p.name}? It will need a new code to connect again.`) && act({ do: 'unpair', id: p.id }) }))))
+}
+
+function drawWifi() {
+  const w = now.wifi
+  $('wifi').hidden = !w.on
+  if (!w.on) return
+  $('wifiNow').textContent = w.busy ? 'Working on it. This can take a minute.' : w.joined ? `On ${w.joined}` : w.own ? "The box isn't on your home Wi-Fi yet. You can also use it like this, away from home." : w.wired ? 'On a network cable' : 'Not connected'
+  $('wifiProblem').textContent = w.problem
+  if (!w.joined && !w.wired && !$('wifiChange').dataset.seen) { $('wifiChange').open = true }
+  $('wifiChange').dataset.seen = '1'
+  $('leaving').hidden = !w.own
+  $('look').hidden = w.own
+  $('look').disabled = $('joinButton').disabled = w.busy
+  const chosen = $('ssid').value
+  rebuild($('ssid'), w.networks, () => [
+    ...w.networks.map(n => el('option', { value: 'n' + n.name, textContent: n.name })),
+    el('option', { value: '', textContent: 'Another one' })])
+  if ([...$('ssid').options].some(o => o.value === chosen)) $('ssid').value = chosen
+  drawChosen()
+}
+function drawChosen() {
+  const n = now.wifi.networks.find(n => 'n' + n.name === $('ssid').value)
+  $('hiddenRow').hidden = !!n
+  $('passwordRow').hidden = !!n && !n.locked
+}
+
+function drawLights() {
+  rebuild($('lights'), [draft, now.lights], () => (draft || now.lights).map((l, i) => {
+    const change = (k, v) => { startDraft(); draft[i][k] = v; $('save').hidden = false }
+    const kind = el('select', { onchange: e => change('kind', e.target.value === '' ? null : +e.target.value) },
+      ...(l.kind === null ? [el('option', { value: '', textContent: `Its own layout, ${l.channels} channels` })] : []),
+      ...now.kinds.map(([name], k) => el('option', { value: k, textContent: name, selected: k === l.kind })))
+    return el('div', { className: 'item', style: 'display:block' },
+      el('div', { className: 'light' },
+        el('label', {}, 'Name', el('input', { value: l.name, maxLength: 40, oninput: e => change('name', e.target.value) })),
+        el('label', {}, 'Number', el('input', { type: 'number', inputMode: 'numeric', min: 1, max: 512, value: l.address, oninput: e => change('address', +e.target.value) })),
+        el('label', { className: 'wide' }, 'What it uses', kind),
+        ...(l.problem && !draft ? [el('p', { className: 'warn wide', textContent: l.problem })] : [])),
+      el('div', { className: 'row', style: 'margin-bottom:0' },
+        el('button', { type: 'button', textContent: 'Test', disabled: !!draft, title: 'Turns this light white for a moment', onclick: () => act({ do: 'test', light: i }) }),
+        el('button', { type: 'button', textContent: 'Remove', disabled: (draft || now.lights).length < 2, onclick: () => { startDraft(); draft.splice(i, 1); $('save').hidden = false; drawLights() } })))
+  }))
+}
+function startDraft() { if (!draft) draft = now.lights.map(l => ({ ...l })) }
+
+$('door').onsubmit = async e => {
+  e.preventDefault()
+  const pin = $('pin').value
+  $('pin').value = ''
+  if (now.new && !/^\d{4,8}$/.test(pin)) return say('Use 4 to 8 numbers.')
+  await act({ do: 'open', pin })
+}
+$('newPin').onsubmit = async e => { e.preventDefault(); if (await act({ do: 'pin', pin: $('pin2').value })) { $('pin2').value = ''; alert('The PIN has been changed.') } }
+$('ssid').onchange = drawChosen
+$('look').onclick = () => act({ do: 'look' })
+$('join').onsubmit = e => {
+  e.preventDefault()
+  const hidden = !$('hiddenRow').hidden
+  act({ do: 'join', name: hidden ? $('hiddenName').value : $('ssid').value.slice(1), password: $('passwordRow').hidden ? '' : $('password').value, hidden })
+}
+$('swap').onclick = () => act({ do: 'swap' })
+$('row').onsubmit = async e => {
+  e.preventDefault()
+  if (now.setUp && !confirm('Replace the lights you have now, with their names and numbers?')) return
+  draft = null
+  $('save').hidden = true
+  await act({ do: 'row', count: +$('count').value || 1, kind: +$('kind').value })
+}
+$('add').onclick = () => {
+  startDraft()
+  const last = draft[draft.length - 1], size = last.kind === null ? last.channels : now.kinds[last.kind][1]
+  draft.push({ name: `Light ${draft.length + 1}`, address: Math.min(512, last.address + size), kind: last.kind === null ? 0 : last.kind, channels: size })
+  $('save').hidden = false
+  drawLights()
+}
+$('save').onclick = async () => {
+  const lights = draft.map(l => ({ name: l.name, address: Math.max(1, Math.min(512, Math.round(l.address) || 1)), kind: l.kind }))
+  if (await act({ do: 'lights', lights })) { draft = null; $('save').hidden = true; $('lights').dataset.key = '' ; refresh() }
+}
+$('pair').onclick = () => act({ do: 'code' })
+refresh()
+</script>
+</body>
+</html>

@@ -154,6 +154,10 @@ public final class MainActivity extends Activity implements Hub.Screen {
             case "player":
                 MusicService.press(this, m.getString("button"));
                 break;
+            case "page":
+                // Only ever a box on the home network, which can't have a certificate.
+                if (m.getString("url").matches("http://[0-9.]+(:\\d+)?/")) open(new Intent(Intent.ACTION_VIEW, Uri.parse(m.getString("url"))));
+                break;
             case "songAccess":
                 open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 break;

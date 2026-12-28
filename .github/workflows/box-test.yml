@@ -1,0 +1,37 @@
+name: Test SongLight Box
+
+# Slow checks to run by hand after changing the box: a real Proxmox server with a
+# pretend USB adapter, and pretend Wi-Fi. Never add pull_request triggers here.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/practical-brown-j8uq52]
+
+permissions:
+  contents: read
+
+jobs:
+  box:
+    uses: ./.github/workflows/box.yml
+
+  test:
+    needs: box
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [proxmox, wifi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: box
+          path: box/out
+      - run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils socat > /dev/null
+          sudo chmod 666 /dev/kvm
+          box/test/${{ matrix.what }}.sh

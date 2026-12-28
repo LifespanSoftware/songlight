@@ -2,6 +2,10 @@ package com.lifespansoftware.songlight;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +57,27 @@ final class Hub {
         saved = c.getSharedPreferences("songlight", Context.MODE_PRIVATE);
         if (!saved.contains("id")) saved.edit().putString("id", Crypto.hex(Crypto.random(16))).apply();
         if (paired()) phase = "connecting";
+        useWifi();
+    }
+
+    /**
+     * Android sends everything over mobile data when a Wi-Fi has no internet, such as the one a
+     * SongLight Box makes. This app only talks to things on the Wi-Fi, so it stays on it.
+     */
+    private void useWifi() {
+        ConnectivityManager net = context.getSystemService(ConnectivityManager.class);
+        NetworkRequest wifi = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+        net.registerNetworkCallback(wifi, new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
+                net.bindProcessToNetwork(c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? null : n);
+            }
+
+            @Override
+            public void onLost(Network n) {
+                net.bindProcessToNetwork(null);
+            }
+        });
     }
 
     boolean paired() {
@@ -114,7 +139,7 @@ final class Hub {
             try {
                 JSONArray pcs = new JSONArray();
                 for (Link.Pc p : found) {
-                    pcs.put(new JSONObject().put("id", p.id).put("name", p.name).put("host", p.host).put("port", p.port));
+                    pcs.put(new JSONObject().put("id", p.id).put("name", p.name).put("host", p.host).put("port", p.port).put("page", p.page));
                 }
                 screen.show(new JSONObject()
                         .put("t", "app")
@@ -182,7 +207,7 @@ final class Hub {
                 continue;
             }
             boolean brief = System.currentTimeMillis() - lost < 5000;
-            set("connecting", brief ? "" : "Can't reach " + saved.getString("name", "the PC") + ". Check SongLight is open there and this phone is on the same Wi-Fi.");
+            set("connecting", brief ? "" : "Can't reach " + saved.getString("name", "the PC") + ". Check it's on, with SongLight running, and this phone is on the same Wi-Fi.");
             // The router may have given the PC a new address.
             for (Link.Pc p : Link.find(1200, saved.getString("host", ""))) {
                 if (p.id.equals(saved.getString("pc", ""))) {
@@ -240,7 +265,7 @@ final class Hub {
             } catch (Link.Problem e) {
                 wrong = e.getMessage();
             } catch (Exception e) {
-                wrong = "Can't reach that PC. Check SongLight is open, its Phone page is switched on, and Windows allows it on private networks.";
+                wrong = "Can't reach it. On a PC, check SongLight is open, its Phone page is switched on, and Windows allows it on private networks.";
             }
             problem = wrong;
             pairing = false;
