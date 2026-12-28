@@ -26,6 +26,7 @@ the next day's if that one is already out.
 - SongLight Box: run the lights from a Raspberry Pi, with your USB DMX adapter plugged into it and no cable to the PC. Write one file to a memory card, plug it in, and set it up from your phone. It plays every effect and light show without a PC, and makes its own Wi-Fi when there is none.
 - SongLight Box for Proxmox: one command makes a small container with the USB DMX adapter passed through to it. It keeps working when the adapter is unplugged and put back.
 - SongLight on the PC finds a SongLight Box under Search the network, and runs its lights over Wi-Fi when you press Use.
+- A QR code on the PC's Phone page. Point your phone's camera at it to download the newest Android app.
 
 ### Changed
 
@@ -74,6 +75,7 @@ the next day's if that one is already out.
 - In the Android app, choose the box, press Open the box's setup page, then Pair a phone, and type the code: Light shows and Colour work with the PC turned off.
 - Unplug the adapter from the box and plug it back in: the lights come back by themselves.
 - On the PC, in Settings, open Connection, press Search the network, then Use beside the box: the PC's lights play through it. Close SongLight: the lights go dark, and Blackout in the Android app brings them back.
+- On the PC, open Phone and point an Android phone's camera at the code: the newest SongLight app downloads, and opens to install.
 
 ## [0.1.1] - 2026-12-27
 

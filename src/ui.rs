@@ -590,6 +590,7 @@ impl App {
         if !cfg.phones.on {
             ui.add_space(8.0);
             ui.label(RichText::new("Windows may ask whether to let SongLight use your network. Allow it on private networks.").color(MUTED));
+            get_the_app(ui);
             return;
         }
         ui.add_space(16.0);
@@ -629,17 +630,13 @@ impl App {
                 if ui.add(Button::new(RichText::new("Pair a phone").color(ROOM)).fill(TEXT).min_size(vec2(120.0, 34.0))).clicked() {
                     lock(&self.shared.remote).new_code();
                 }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Need the app?").color(MUTED));
-                    ui.hyperlink_to("Get SongLight-Android.apk", concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"));
-                });
             }
         }
-        ui.add_space(24.0);
+        get_the_app(ui);
         if cfg.phones.paired.is_empty() {
             return;
         }
+        ui.add_space(24.0);
         ui.label(RichText::new("Paired phones").size(18.0));
         ui.add_space(6.0);
         let mut remove = None;
@@ -948,6 +945,51 @@ fn page(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             add(ui);
         });
     });
+}
+
+/// Always the newest release, so the code never needs changing.
+const APP: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest/download/SongLight-Android.apk");
+
+fn get_the_app(ui: &mut Ui) {
+    ui.add_space(24.0);
+    ui.label(RichText::new("Get the app").size(18.0));
+    ui.add_space(6.0);
+    let right = ui.max_rect().right().min(ui.ctx().content_rect().right() - 24.0);
+    ui.horizontal_top(|ui| {
+        qr_code(ui, APP);
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(right - ui.min_rect().left());
+            for step in [
+                "1. Point your phone's camera at this code and open the link. The newest version downloads.",
+                "2. Open the file. Android asks you to allow installs from your browser the first time.",
+                "3. Open SongLight on your phone, choose this PC and type the code from Pair a phone.",
+            ] {
+                ui.add(Label::new(step).wrap());
+                ui.add_space(4.0);
+            }
+            ui.label(RichText::new("It needs Android 8 or later. There is no iPhone app.").color(MUTED));
+            ui.hyperlink_to("Download it here instead", APP);
+        });
+    });
+}
+
+fn qr_code(ui: &mut Ui, text: &str) {
+    let Ok(code) = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium) else { return };
+    // Whole pixels, and the white edge that cameras look for.
+    let dot = (4.0 * ui.pixels_per_point()).round() / ui.pixels_per_point();
+    let (n, edge) = (code.size(), 4);
+    let (space, seen) = ui.allocate_exact_size(Vec2::splat((n + 2 * edge) as f32 * dot), Sense::hover());
+    seen.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, "QR code to download the Android app"));
+    let px = ui.pixels_per_point();
+    let corner = (space.min.to_vec2() * px).round().to_pos2() / px;
+    let mut m = Mesh::default();
+    m.add_colored_rect(Rect::from_min_size(corner, space.size()), Color32::WHITE);
+    for (y, x) in (0..n).flat_map(|y| (0..n).map(move |x| (y, x))).filter(|&(y, x)| code.get_module(x, y)) {
+        let at = corner + vec2((x + edge) as f32, (y + edge) as f32) * dot;
+        m.add_colored_rect(Rect::from_min_size(at, Vec2::splat(dot)), Color32::BLACK);
+    }
+    ui.painter().add(m);
 }
 
 fn heading(ui: &mut Ui, title: &str, about: &str) {
