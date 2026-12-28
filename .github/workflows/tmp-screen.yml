@@ -11,18 +11,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [with]
-        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        kind: [new, main]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: |
+          [ ${{ matrix.kind }} = new ] || { git rm -rq android; git checkout c862a6d -- android; git reset -q; }
           unset JAVA_TOOL_OPTIONS
           H=android/src/com/lifespansoftware/songlight/Hub.java
           sed -i 's|^            } catch (IOException . RuntimeException e) {|&\n                android.util.Log.i("SLT", "link ended " + e);|; s|^    private void set(String phase, String problem) {|&\n        android.util.Log.i("SLT", "phase " + phase);|' $H
           sed -i 's|^            public void onCapabilitiesChanged.*|&\n                android.util.Log.i("SLT", "wifi " + n + " " + c);|; s|^            public void onLost.*|&\n                android.util.Log.i("SLT", "wifi lost " + n);|' $H
-          [ ${{ matrix.kind }} = with ] || sed -i 's|net.bindProcessToNetwork(.*;|;|' $H
+          true || sed -i 's|net.bindProcessToNetwork(.*;|;|' $H
           M=android/src/com/lifespansoftware/songlight/MusicService.java
           sed -i 's|^    public int onStartCommand.*|&\n        android.util.Log.i("SLT", "service start " + i);|; s|^    public void onDestroy.*|&\n        android.util.Log.i("SLT", "service destroyed");|; s|^            // Android refused, for.*|&\n            android.util.Log.i("SLT", "service refused " + e);|' $M
           sed -i 's|^    private void share(boolean on) {|&\n        android.util.Log.i("SLT", "share " + on);|; s|^    protected void onS[a-z]*() {|&\n        android.util.Log.i("SLT", "screen " + new Throwable().getStackTrace()[0].getMethodName());|' android/src/com/lifespansoftware/songlight/MainActivity.java
@@ -69,6 +71,12 @@ jobs:
           sleep 15
           command -v ffmpeg > /dev/null || { sudo apt-get update -q; sudo apt-get install -yq ffmpeg; } > /dev/null
           cat > android/tmp-log.sh <<'L'
+          pid=$(adb shell pidof com.lifespansoftware.songlight)
+          adb root > /dev/null; sleep 3; adb wait-for-device
+          [ -n "$pid" ] && { adb shell kill -3 $pid; sleep 3; adb shell top -b -n 1 -m 8 | sed 's/^/TOP /'; }
+          for t in $(adb shell ls /data/anr | tr -d '\r'); do echo "TRACE file $t"
+            adb shell cat /data/anr/$t | awk '/^Cmd line:/{on=/songlight/} on && /^"(main|RenderThread|songlight-[a-z]*|Chrome_InProcGpuThread|CrGpuMain)"/{n=45} n>0{print; n--} /^$/{n=0}' | cut -c1-200 | sed 's/^/TRACE /'
+          done
           adb logcat -d -b all -v time | grep -iE 'lifespansoftware|SLT|foreground_service|songlight|freez|lowmemory|force.stop|killing|screen_toggled|tombstone' | grep -vE 'am_pss|compact|wifi 1' | tail -300 | cut -c1-260 | sed 's/^/LOG /'
           L
           bash android/tmp-test.sh
