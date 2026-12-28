@@ -216,15 +216,16 @@ pub enum Part {
     Shows,
     Colours,
     Dj,
+    Tags,
 }
 
 impl Part {
-    pub const ALL: [Part; 7] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj];
+    pub const ALL: [Part; 8] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj, Part::Tags];
     pub fn usual() -> Vec<Part> {
         vec![Part::Stage, Part::Music, Part::Brightness, Part::Effects]
     }
     pub fn label(self) -> &'static str {
-        ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ"][self as usize]
+        ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags"][self as usize]
     }
     pub fn about(self) -> &'static str {
         [
@@ -235,6 +236,7 @@ impl Part {
             "Disco, Ocean, Fireworks and the rest",
             "Turn every light one colour",
             "Start, skip and stop your own mix",
+            "Buttons that play your sentences and sound files",
         ][self as usize]
     }
 }

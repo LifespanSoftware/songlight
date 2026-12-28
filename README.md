@@ -31,7 +31,7 @@ On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and 
 
 Music on your own [Jellyfin](https://jellyfin.org) server works too. Type its address, approve the code in Jellyfin's Quick Connect, and choose a playlist, album or your whole library (200 songs at a time). SongLight never sees your password. Over the internet it only connects with https.
 
-Turn on **DJ tag** to have your DJ name, or any words, said as songs change. Use one of Windows' voices, which work without the internet, or add tags you already have as sound files.
+Under **DJ tags**, every sentence and sound file has its own button that plays it over the music, on the PC, on Home and in the Android app. Sentences use one of Windows' voices, which work without the internet. Tags can also play by themselves as songs change.
 
 DJ can also fill a private Spotify playlist. Spotify plays it, because its rules don't let other apps mix its music. You need Premium and your own free client ID from [Spotify's developer page](https://developer.spotify.com/dashboard); the page walks you through it. You sign in through your browser, SongLight may only change playlists, and it forgets the sign-in when it closes.
 

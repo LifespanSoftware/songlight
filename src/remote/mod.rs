@@ -426,7 +426,7 @@ enum Message {
     Hi { name: String },
     Set(Change),
     /// A music button.
-    Press { button: Button },
+    Press { button: Button, tag: Option<String> },
     Song { title: String, artist: String, player: String, playing: bool, cover: Option<String> },
     /// Stop following this phone.
     Quiet,
@@ -443,7 +443,7 @@ enum Button {
     /// Starts and stops the DJ.
     Start,
     Stop,
-    /// Says the DJ's tag.
+    /// Plays one of the DJ's tags.
     Say,
 }
 
@@ -520,7 +520,7 @@ impl FromPhone {
                 }
                 apply(&mut lock(&self.shared.cfg), &c);
             }
-            Message::Press { button } => self.press(button),
+            Message::Press { button, tag } => self.press(button, tag),
             Message::Quiet => lock(&self.shared.remote).forget_music(&self.id),
             Message::Song { title, artist, player, playing, cover } => self.song(title, artist, player, playing, cover),
             Message::Beat { v } => {
@@ -530,13 +530,13 @@ impl FromPhone {
         }
     }
 
-    fn press(&self, b: Button) {
+    fn press(&self, b: Button, tag: Option<String>) {
         let s = &self.shared;
         match b {
             Button::Play => s.control(Control::PlayPause),
             Button::Next => s.control(Control::Next),
             Button::Back => s.control(Control::Previous),
-            Button::Say => lock(&s.dj).asks.push(Ask::Say(None)),
+            Button::Say => lock(&s.dj).asks.push(Ask::Say(tag)),
             Button::Stop => lock(&s.dj).asks.push(Ask::Stop),
             Button::Start => {
                 let cfg = lock(&s.cfg).dj.clone();
@@ -682,6 +682,11 @@ mod tests {
         let (m, a) = shared.now();
         assert_eq!(m.track.unwrap().player, "Spotify on Test phone");
         assert!(a.working && shared.heard_in_the_room());
+        c.send(json!({"t":"press","button":"Say","tag":"file:Horn.wav"}));
+        // Apps from before there were several don't name one.
+        c.send(json!({"t":"press","button":"Say"}));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(std::mem::take(&mut lock(&shared.dj).asks), [Ask::Say(Some("file:Horn.wav".into())), Ask::Say(None)]);
         c.send(json!({"t":"quiet"}));
         std::thread::sleep(Duration::from_millis(200));
         assert!(shared.now().0.track.is_none());

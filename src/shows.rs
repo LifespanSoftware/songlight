@@ -158,8 +158,10 @@ impl Player {
         if self.id != show.id {
             *self = Player { id: show.id, since: self.since, ..Default::default() };
         }
-        // Half speed to double, with the show's own pace in the middle.
-        let pace = 4f32.powf(speed - 0.5);
+        // Half speed to four times, with the show's own pace in the middle.
+        // Flames and stars would flash if they went over double.
+        let top = if matches!(show.motion, Flicker(_) | Twinkle) { 2.0 } else { 4.0f32 };
+        let pace = if speed > 0.5 { top.powf(speed * 2.0 - 1.0) } else { 4f32.powf(speed - 0.5) };
         self.time += dt * pace;
         self.since += dt;
         self.hit *= (-dt / 0.22).exp();

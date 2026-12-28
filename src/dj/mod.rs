@@ -89,7 +89,7 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Ask {
     Start,
     /// Pauses, or carries on.
@@ -98,8 +98,8 @@ pub enum Ask {
     Stop,
     /// Look in the folder again.
     Look,
-    /// Say the next tag, or a certain one, now.
-    Say(Option<usize>),
+    /// Play the tag with this id now, or stop it if it's playing. The first if there's no id.
+    Say(Option<String>),
 }
 
 /// Everything the window shows.
@@ -122,6 +122,8 @@ pub struct Dj {
     pub next: Option<usize>,
     pub blending: Option<f32>,
     pub now: Option<usize>,
+    /// The tag that is playing.
+    pub saying: Option<String>,
     /// A folder just chosen in Windows' own window.
     pub picked: Option<String>,
     until: Option<f64>,
@@ -143,11 +145,15 @@ pub struct View {
     /// Title and artist of the next song.
     pub next: Option<(String, String)>,
     pub doing: String,
+    /// The tags can be played now.
     pub can_say: bool,
+    /// Every tag that is ready, by id, name and colour, and the one playing.
+    pub tags: Vec<(String, String, crate::model::Rgb)>,
+    pub saying: Option<String>,
 }
 
 impl Dj {
-    pub fn view(&self, cfg: &Settings, spotify: bool, tag: bool) -> View {
+    pub fn view(&self, cfg: &Settings, spotify: bool, tags: Vec<(String, String, crate::model::Rgb)>) -> View {
         let ((heard, all), ready) = (self.progress(), self.ready());
         let (about, warn) = if cfg.source().is_empty() {
             ("Choose your music on the PC first, on SongLight's DJ page".into(), false)
@@ -187,7 +193,9 @@ impl Dj {
             warn,
             next: self.next.filter(|n| Some(*n) != self.now).and_then(|i| self.songs.get(i)).map(|s| (s.title.clone(), s.artist.clone())),
             doing,
-            can_say: tag && (self.on || !spotify),
+            can_say: !tags.is_empty() && (self.on || !spotify),
+            tags,
+            saying: self.saying.clone(),
         }
     }
 
@@ -511,8 +519,9 @@ pub fn run(shared: Arc<Shared>) {
                 }
                 Ask::Say(which) => {
                     drop(d);
-                    if shared.dj_view(&cfg).can_say {
-                        lock(&mixer).say(which);
+                    let tag = lock(&shared.tag).sounds.iter().find(|s| which.as_ref().is_none_or(|w| *w == s.id)).cloned();
+                    if let Some(tag) = tag.filter(|_| shared.dj_view(&cfg).can_say) {
+                        lock(&mixer).say(tag);
                     }
                 }
                 _ => {}
@@ -520,10 +529,11 @@ pub fn run(shared: Arc<Shared>) {
         }
 
         let on = lock(&shared.dj).on;
-        let tags: Vec<_> = if cfg.tag.on { lock(&shared.tag).sounds.iter().map(|s| s.1.clone()).collect() } else { vec![] };
+        let tags: Vec<_> = lock(&shared.tag).sounds.iter().filter(|s| cfg.tag.on && s.recorded == cfg.tag.recorded).cloned().collect();
         let (busy, saying) = {
             let mut m = lock(&mixer);
             (m.tags, m.every) = (tags, cfg.tag.every);
+            lock(&shared.dj).saying = m.saying().map(String::from);
             (m.playing().is_some(), m.is_saying())
         };
         if !on && !busy && !saying {
@@ -833,15 +843,27 @@ pub mod tests {
     fn the_tag_is_said_on_a_bar_every_other_blend() {
         let song = Arc::new(made_up(128.0, 0.31, 44100, 110.0));
         let mut m = Mixer::default();
-        m.tags = [2, 1].map(|s| Arc::new(Song { rate: 22050, frames: vec![[8000; 2]; 22050 * s] })).to_vec();
+        let tag = |id: &str, s: usize| tag::Sound { id: id.into(), name: id.into(), recorded: true, song: Arc::new(Song { rate: 22050, frames: vec![[8000; 2]; 22050 * s] }) };
+        let (two, one) = (tag("two", 2), tag("one", 1));
+        m.tags = vec![two.clone(), one.clone()];
         // With no music it is said at once, for trying it out.
-        m.say(Some(0));
+        m.say(two.clone());
         let out = play(&mut m, 3.0);
         let heard = out.iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
         assert!((1.95..2.05).contains(&heard) && !m.is_saying(), "{heard}");
-        m.say(None);
+        // Pressing another takes over from it, and pressing the same one again stops it.
+        m.say(two.clone());
+        play(&mut m, 0.5);
+        m.say(one.clone());
+        assert_eq!(m.saying(), Some("one"));
         let heard = play(&mut m, 3.0).iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
-        assert!((0.95..1.05).contains(&heard), "then the other one, {heard}");
+        assert!((0.95..1.05).contains(&heard), "only the other one, {heard}");
+        m.say(two.clone());
+        play(&mut m, 0.5);
+        m.say(two.clone());
+        let out = play(&mut m, 1.0);
+        assert!(m.saying().is_none() && !m.is_saying() && out.iter().filter(|f| f[0] > 0.01).count() < 1000);
+        assert!(out.windows(2).all(|w| (w[0][0] - w[1][0]).abs() < 0.01), "fades, so it doesn't click");
 
         m.queue(deck(0, &song), 32, false);
         let mut said = vec![];
@@ -865,7 +887,25 @@ pub mod tests {
             said.push(started);
         }
         assert_eq!(said, [true, false, true]);
-        m.say(None);
+
+        // A pressed one waits only for the next beat, and plays while the music is paused.
+        m.unsay();
+        play(&mut m, 0.2);
+        m.say(two.clone());
+        let waited = (0..200).find(|_| {
+            play(&mut m, 0.01);
+            m.saying_at().is_some()
+        });
+        assert!(waited.is_some_and(|w| w < 50), "a beat is under half a second here, {waited:?}");
+        assert!(m.playing().unwrap().beat().rem_euclid(1.0) < 0.03);
+        m.paused = true;
+        play(&mut m, 1.0);
+        assert!(m.saying().is_none(), "pausing ends it");
+        m.say(one.clone());
+        let heard = play(&mut m, 2.0).iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
+        assert!((0.95..1.05).contains(&heard), "{heard}");
+        m.paused = false;
+        m.say(two);
         m.stop();
         play(&mut m, 4.0);
         assert!(!m.is_saying(), "stopping ends it");

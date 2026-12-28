@@ -52,6 +52,12 @@ pub struct Engine {
     /// Beats counted while in automatic mode.
     beat: u64,
     since_beat: f32,
+    /// Seconds between the last two beats.
+    beat_len: f32,
+    /// Moves made by effects that travel along the lights. The speed setting decides how many a beat gets.
+    moves: u64,
+    /// The move between two beats has been made.
+    between: bool,
     pulse: f32,
     smart: Smart,
     active: Option<Effect>,
@@ -66,6 +72,9 @@ impl Default for Engine {
             seen_beats: 0,
             beat: 0,
             since_beat: 99.0,
+            beat_len: 0.5,
+            moves: 0,
+            between: false,
             pulse: 0.0,
             smart: Default::default(),
             active: None,
@@ -117,6 +126,7 @@ impl Engine {
         self.pulse *= (-dt / 0.22).exp();
         if new_beat {
             self.beat += 1;
+            self.beat_len = self.since_beat.min(2.0);
             self.since_beat = 0.0;
             self.pulse = 1.0;
         }
@@ -171,7 +181,7 @@ impl Engine {
 
         let effect = if cfg.effect != Effect::Smart { cfg.effect } else { self.smart(dt, &track.key(), n, audio, has_beat, new_beat) };
         self.active = Some(effect);
-        self.phase += dt * (0.015 + 0.12 * cfg.speed * cfg.speed) * if track.playing { 0.6 + audio.energy } else { 0.3 };
+        self.phase += dt * (0.015 + 0.345 * cfg.speed.powf(3.5)) * if track.playing { 0.6 + audio.energy } else { 0.3 };
 
         let depth = cfg.beat_strength;
         let hit = if has_beat { self.pulse } else { 0.0 };
@@ -181,7 +191,22 @@ impl Engine {
         let step = self.beat;
         let at = |i: u64| colours[(i % colours.len() as u64) as usize];
         // Fast speeds change colour more often.
-        let hold = if cfg.speed > 0.7 { 2 } else if cfg.speed > 0.3 { 4 } else { 8 };
+        let hold = match cfg.speed {
+            s if s > 0.85 => 1,
+            s if s > 0.7 => 2,
+            s if s > 0.3 => 4,
+            _ => 8,
+        };
+        // They also move twice a beat, and slow ones every other beat. With one or two
+        // lights that would flash each light too often, so those keep to the beat.
+        if new_beat {
+            self.moves += (cfg.speed > 0.3 || self.beat % 2 == 0) as u64;
+            self.between = false;
+        } else if has_beat && cfg.speed > 0.7 && n > 2 && !self.between && self.since_beat >= self.beat_len / 2.0 {
+            self.moves += 1;
+            self.between = true;
+        }
+        let moves = self.moves;
 
         // Start a build-up low, so the drop feels bigger.
         let rise = if cfg.effect == Effect::Smart && audio.build > 0.0 { 0.3 + 0.6 * audio.build } else { 1.0 };
@@ -196,29 +221,29 @@ impl Engine {
                     },
                     Effect::Pulse => Look { rgb: at(step / hold), level: swell },
                     Effect::Chase => {
-                        let lit = (step % n as u64) as usize == i || !has_beat;
+                        let lit = (moves % n as u64) as usize == i || !has_beat;
                         if lit {
-                            Look { rgb: at(step / n as u64), level: if has_beat { 1.0 } else { 0.75 } }
+                            Look { rgb: at(moves / n as u64), level: if has_beat { 1.0 } else { 0.75 } }
                         } else {
-                            Look { rgb: at(step / n as u64 + 1), level: 1.0 - 0.8 * depth }
+                            Look { rgb: at(moves / n as u64 + 1), level: 1.0 - 0.8 * depth }
                         }
                     }
                     Effect::Bounce | Effect::Fill | Effect::Sparkle if !has_beat => Look { rgb: sample(&colours, place), level: 0.75 },
                     Effect::Bounce => {
                         let turn = (2 * n).saturating_sub(2).max(1) as u64;
-                        let p = step % turn;
+                        let p = moves % turn;
                         let lit = p.min(turn - p) as usize == i;
-                        Look { rgb: at(step / turn), level: if lit { 1.0 } else { 1.0 - 0.85 * depth } }
+                        Look { rgb: at(moves / turn), level: if lit { 1.0 } else { 1.0 - 0.85 * depth } }
                     }
                     Effect::Fill => {
-                        let lit = i as u64 <= step % n as u64;
-                        Look { rgb: at(step / n as u64), level: if lit { 1.0 } else { 1.0 - 0.9 * depth } }
+                        let lit = i as u64 <= moves % n as u64;
+                        Look { rgb: at(moves / n as u64), level: if lit { 1.0 } else { 1.0 - 0.9 * depth } }
                     }
                     Effect::Sparkle => {
                         // About one light in three, and always at least one.
                         let one = (chance(step, 500) * 0.999 * n as f32) as usize;
                         let lit = i == one || chance(step, i as u64) > 0.75;
-                        let own = at(i as u64 + step / 16);
+                        let own = at(i as u64 + step / (hold * 4));
                         if lit { Look { rgb: mix(own, [1.0; 3], 0.35), level: floor + (1.0 - floor) * hit } } else { Look { rgb: own, level: floor } }
                     }
                     Effect::Burst => Look { rgb: at(step), level: if has_beat { 1.0 - depth.max(0.3) * 0.95 * (1.0 - hit) } else { 0.75 } },
@@ -232,13 +257,14 @@ impl Engine {
                         let out = 0.5 + 0.5 * (breath * TAU).cos();
                         Look { rgb: at(breath as u64), level: 1.0 - 0.85 * depth.max(0.3) * out }
                     }
-                    Effect::Split => Look { rgb: at(step / (hold / 2) + i as u64 % 2), level: 0.25 + 0.75 * swell },
+                    Effect::Split => Look { rgb: at(step / (hold / 2).max(1) + i as u64 % 2), level: 0.25 + 0.75 * swell },
                 }
             })
             .map(|l| Look { level: l.level * rise, ..l })
             .collect();
         match effect {
-            Effect::Flow | Effect::Smart => (looks, 0.6, 0.25),
+            // Keep up with the colours when they move quickly.
+            Effect::Flow | Effect::Smart => (looks, 0.6 - 0.45 * cfg.speed.powi(3), 0.25),
             Effect::Pulse => (looks, 0.1, 0.06),
             Effect::Chase => (looks, 0.09, 0.18),
             Effect::Split => (looks, 0.12, 0.08),
@@ -246,7 +272,7 @@ impl Engine {
             Effect::Fill => (looks, 0.09, 0.12),
             Effect::Sparkle => (looks, 0.1, 0.1),
             Effect::Burst => (looks, 0.04, 0.06),
-            Effect::Wave | Effect::Breathe => (looks, 0.3, 0.2),
+            Effect::Wave | Effect::Breathe => (looks, 0.3 - 0.15 * cfg.speed.powi(3), 0.2 - 0.14 * cfg.speed.powi(3)),
         }
     }
 
@@ -467,11 +493,20 @@ mod tests {
     #[test]
     fn every_effect_moves_and_none_flashes_more_than_three_times_a_second() {
         for effect in Effect::ALL {
-            for (speed, beat_strength, bpm) in [(0.5, 0.6, 120.0), (1.0, 1.0, 180.0), (1.0, 1.0, 128.0)] {
-                let cfg = Config { effect, speed, beat_strength, ..Default::default() };
-                let (mut e, mut a, t) = (Engine::default(), AudioState { working: true, energy: 0.9, ..Default::default() }, track());
-                let frames = run(&mut e, &cfg, Some(&t), &mut a, 30.0, bpm);
-                for i in 0..cfg.lights.len() {
+            for (count, speed, beat_strength, bpm) in [1, 2, 3, 4, 5, 8]
+                .into_iter()
+                .flat_map(|n| [(n, 0.0, 1.0, 180.0), (n, 0.5, 0.6, 120.0), (n, 0.75, 1.0, 180.0), (n, 1.0, 1.0, 180.0), (n, 1.0, 1.0, 128.0)])
+            {
+                let lights = Config::row_of_lights(count, &[Role::Red, Role::Green, Role::Blue]);
+                let cfg = Config { lights, effect, speed, beat_strength, ..Default::default() };
+                let (mut e, mut a, t) = (Engine::default(), AudioState { working: true, energy: 1.0, ..Default::default() }, track());
+                let mut frames = run(&mut e, &cfg, Some(&t), &mut a, 30.0, bpm);
+                // The last one is the whole room together.
+                for l in &mut frames {
+                    let level = l.iter().map(|x| x.level).sum::<f32>() / count as f32;
+                    l.push(Look { level, ..l[0] });
+                }
+                for i in 0..=count {
                     // A flash is a rise in brightness of a fifth or more, after a fall as big.
                     let (mut flashes, mut low, mut high, mut up) = (vec![], 1.0f32, 0.0f32, true);
                     for (f, l) in frames.iter().enumerate() {
@@ -491,12 +526,33 @@ mod tests {
                         }
                     }
                     let worst = flashes.windows(4).map(|w| w[3] - w[0]).min().unwrap_or(999);
-                    assert!(worst >= 39, "{effect:?} at {bpm}: four flashes in {worst} frames");
+                    assert!(worst >= 39, "{effect:?} on light {i} of {count}, speed {speed}, at {bpm}: four flashes in {worst} frames");
                 }
-                let last = &frames[400..];
+                let last = &frames[if speed > 0.0 { 400 } else { 0 }..];
                 let moved = last.iter().any(|l| (l[0].level - last[0][0].level).abs() > 0.1 || (0..3).any(|c| (l[0].rgb[c] - last[0][0].rgb[c]).abs() > 0.2));
                 assert!(moved, "{effect:?}");
             }
+        }
+    }
+
+    #[test]
+    fn speed_makes_effects_quicker() {
+        // Times the first light's colour or brightness turns round in 20 seconds.
+        let turns = |effect, lights, speed| {
+            let lights = Config::row_of_lights(lights, &[Role::Red, Role::Green, Role::Blue]);
+            let cfg = Config { lights, effect, speed, beat_strength: 1.0, ..Default::default() };
+            let (mut e, mut a, t) = (Engine::default(), AudioState { working: true, energy: 0.7, ..Default::default() }, track());
+            let f = run(&mut e, &cfg, Some(&t), &mut a, 20.0, 120.0);
+            let count = |v: Vec<f32>| v.windows(2).filter(|w| (w[0] > 0.5) != (w[1] > 0.5)).count();
+            count(f.iter().map(|l| l[0].rgb[0]).collect()).max(count(f.iter().map(|l| l[0].level).collect()))
+        };
+        for effect in [Effect::Flow, Effect::Wave, Effect::Breathe, Effect::Chase, Effect::Bounce, Effect::Fill] {
+            let [slow, usual, fast] = [0.0, 0.5, 1.0].map(|s| turns(effect, 4, s));
+            assert!(slow < usual && fast as f32 >= usual as f32 * 1.7, "{effect:?}: {slow} {usual} {fast}");
+        }
+        // One light can only change colour, so that is what speeds up.
+        for effect in [Effect::Flow, Effect::Wave, Effect::Breathe] {
+            assert!(turns(effect, 1, 1.0) > 2 * turns(effect, 1, 0.5), "{effect:?}");
         }
     }
 

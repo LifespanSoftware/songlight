@@ -50,6 +50,8 @@ pub struct App {
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
     choosing: bool,
+    /// Editing the DJ's tags.
+    tagging: bool,
     finding: String,
 }
 
@@ -66,6 +68,7 @@ impl App {
             arranging: false,
             server: String::new(),
             choosing: false,
+            tagging: false,
             finding: String::new(),
             saved,
             save_check: Instant::now(),
