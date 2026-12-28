@@ -23,13 +23,15 @@ pub struct Settings {
     pub recordings: Vec<String>,
     /// The colour of each one's button, by id.
     pub colours: BTreeMap<String, Rgb>,
+    /// The file each one shows on the second screen, by id.
+    pub pictures: BTreeMap<String, String>,
     /// Said at every blend, every second one, and so on.
     pub every: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { on: false, recorded: false, sentences: vec!["You're in the mix with SongLight".into()], voice: String::new(), recordings: vec![], colours: BTreeMap::new(), every: 2 }
+        Settings { on: false, recorded: false, sentences: vec!["You're in the mix with SongLight".into()], voice: String::new(), recordings: vec![], colours: BTreeMap::new(), pictures: BTreeMap::new(), every: 2 }
     }
 }
 
@@ -43,6 +45,12 @@ impl Settings {
         self.sentences.iter().map(|w| sentence_id(w)).chain(self.recordings.iter().map(|f| file_id(f)))
     }
 
+    /// The id and name of each button.
+    pub fn buttons(&self) -> Vec<(String, &str)> {
+        let sentences = self.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| (sentence_id(w), w));
+        sentences.chain(self.recordings.iter().map(|f| (file_id(f), short(f)))).collect()
+    }
+
     /// The colour chosen for this one, or else one by its place in the list.
     pub fn colour(&self, id: &str) -> Rgb {
         let place = || self.ids().position(|i| i == id).unwrap_or(0) % COLOURS.len();
@@ -50,10 +58,11 @@ impl Settings {
     }
 
     /// Gives new tags the colour used least, so buttons stay easy to tell apart, and
-    /// forgets the colours of ones that are gone.
+    /// forgets the colours and pictures of ones that are gone.
     pub fn colour_new(&mut self) {
         let ids: Vec<String> = self.ids().collect();
         self.colours.retain(|id, _| ids.contains(id));
+        self.pictures.retain(|id, _| ids.contains(id));
         for id in ids {
             if !self.colours.contains_key(&id) {
                 let used = |c: Rgb| self.colours.values().filter(|v| **v == c).count();
@@ -63,11 +72,16 @@ impl Settings {
         }
     }
 
-    /// Changes a sentence and keeps its colour.
+    /// Changes a sentence and keeps its colour and picture.
     pub fn rename(&mut self, i: usize, words: String) {
-        let colour = self.colour(&sentence_id(&self.sentences[i]));
+        let old = sentence_id(&self.sentences[i]);
+        let (colour, picture) = (self.colour(&old), self.pictures.get(&old).cloned());
         self.sentences[i] = words;
-        self.colours.insert(sentence_id(&self.sentences[i]), colour);
+        let id = sentence_id(&self.sentences[i]);
+        if let Some(p) = picture {
+            self.pictures.insert(id.clone(), p);
+        }
+        self.colours.insert(id, colour);
     }
 
     /// Whether other sounds would be needed.

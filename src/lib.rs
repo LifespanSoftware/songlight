@@ -11,9 +11,10 @@ pub mod model;
 pub mod music;
 pub mod palette;
 pub mod remote;
+pub mod screen;
 pub mod shows;
-pub mod tiles;
 pub mod spotify;
+pub mod tiles;
 pub mod update;
 pub mod web;
 
@@ -34,6 +35,8 @@ pub struct Shared {
     pub devices: Mutex<devices::Found>,
     pub dj: Mutex<dj::Dj>,
     pub tag: Mutex<dj::tag::State>,
+    #[cfg(feature = "window")]
+    pub screen: Mutex<screen::State>,
     /// Buttons pressed for the music player.
     pub controls: Mutex<Vec<music::Control>>,
     pub spotify: Mutex<spotify::State>,
@@ -69,6 +72,8 @@ impl Shared {
             devices: Default::default(),
             dj: Default::default(),
             tag: Default::default(),
+            #[cfg(feature = "window")]
+            screen: Default::default(),
             controls: Default::default(),
             spotify: Default::default(),
             host: Default::default(),

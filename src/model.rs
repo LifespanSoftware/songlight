@@ -198,6 +198,7 @@ pub struct Config {
     pub updates: Updates,
     pub phones: crate::remote::Phones,
     pub dj: crate::dj::Settings,
+    pub screen: crate::screen::Settings,
     /// What the Home page shows, from left to right and top to bottom.
     #[serde(deserialize_with = "known_parts")]
     pub home: Vec<Part>,
@@ -287,6 +288,7 @@ impl Default for Config {
             updates: Updates::Auto,
             phones: Default::default(),
             dj: Default::default(),
+            screen: Default::default(),
             home: Part::usual(),
             home_sizes: Part::usual_sizes(),
             lock: Default::default(),

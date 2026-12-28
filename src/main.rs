@@ -25,6 +25,8 @@ fn main() {
         std::thread::spawn(move || songlight::dj::tag::run(s));
         let s = shared.clone();
         std::thread::spawn(move || songlight::dj::run(s));
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::screen::run(s));
     }
     #[cfg(windows)]
     {

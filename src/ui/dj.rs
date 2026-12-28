@@ -100,7 +100,7 @@ impl App {
             {
                 let text = if cfg.dj.folder.is_empty() { "Choose a music folder" } else { "Change folder" };
                 if ui.add(Button::new(text).min_size(vec2(0.0, 34.0))).clicked() {
-                    dj::pick(&self.shared, false);
+                    dj::pick(&self.shared, dj::Pick::Folder);
                 }
                 if !cfg.dj.folder.is_empty() {
                     ui.add(Label::new(RichText::new(&cfg.dj.folder).color(MUTED)).truncate());
@@ -331,8 +331,7 @@ impl App {
     pub fn tag_buttons(&mut self, ui: &mut Ui, cfg: &Config) {
         let t = &cfg.dj.tag;
         let v = self.shared.dj_view(&cfg.dj);
-        let sentences = t.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| (dj::tag::sentence_id(w), w));
-        let all: Vec<_> = sentences.chain(t.recordings.iter().map(|f| (dj::tag::file_id(f), dj::tag::short(f)))).collect();
+        let all = t.buttons();
         if all.is_empty() {
             ui.label(RichText::new("No tags yet. Add a sentence or a sound file in Settings, under DJ tags.").color(MUTED));
             return;
@@ -360,11 +359,15 @@ impl App {
     }
 
     /// The buttons with a way to change them, for pages where music is played.
-    pub fn tag_panel(&mut self, ui: &mut Ui, cfg: &Config) {
+    pub fn tag_panel(&mut self, ui: &mut Ui, cfg: &mut Config) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("DJ tags").color(MUTED));
             if ui.button("Edit").on_hover_text("Change these in Settings").clicked() {
                 (self.page, self.tab) = (Page::Settings, settings::Tab::Tags);
+            }
+            if !cfg.screen.back.is_empty() || !cfg.dj.tag.pictures.is_empty() {
+                ui.add_space(12.0);
+                ui.checkbox(&mut cfg.screen.on, "Second screen");
             }
         });
         ui.add_space(4.0);
@@ -436,7 +439,7 @@ impl App {
         ui.horizontal(|ui| {
             #[cfg(windows)]
             if ui.add_enabled(t.recordings.len() < dj::tag::FILES, Button::new("Add sound files").min_size(vec2(120.0, 34.0))).clicked() {
-                dj::pick(&self.shared, true);
+                dj::pick(&self.shared, dj::Pick::Recordings);
             }
             ui.label(RichText::new("Up to 30 seconds each. You can drop them here too").color(MUTED));
         });

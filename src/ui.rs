@@ -1,5 +1,6 @@
 mod dj;
 mod home;
+mod screen;
 mod settings;
 mod setup;
 
@@ -48,6 +49,8 @@ pub struct App {
     arranging: bool,
     /// How tall each part of Home was when last drawn.
     heights: std::collections::BTreeMap<songlight::model::Part, f32>,
+    /// What the second screen is showing.
+    picture: screen::Picture,
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
@@ -58,6 +61,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext, shared: Arc<Shared>) -> Self {
         style(&cc.egui_ctx);
+        screen::listen(&cc.egui_ctx, &shared);
         let saved = lock(&shared.cfg).clone();
         App {
             setup: (!saved.set_up).then(|| setup::Setup::new(&saved)),
@@ -67,6 +71,7 @@ impl App {
             gate: Default::default(),
             arranging: false,
             heights: Default::default(),
+            picture: Default::default(),
             server: String::new(),
             choosing: false,
             finding: String::new(),
@@ -106,6 +111,7 @@ impl eframe::App for App {
             (cfg.output.kind, cfg.output.port) = (out.kind, out.port);
         }
 
+        self.second_screen(&ui.ctx().clone(), &mut cfg);
         if let Some(s) = self.setup.take() {
             CentralPanel::default().frame(Frame::new().fill(ROOM)).show(ui, |ui| page(ui, |ui| self.setup = self.setup_page(ui, s, &mut cfg, &live, &music)));
         } else {

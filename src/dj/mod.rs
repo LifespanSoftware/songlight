@@ -649,12 +649,20 @@ pub fn run(shared: Arc<Shared>) {
     std::thread::sleep(Duration::from_millis(200));
 }
 
-/// Shows Windows' own chooser, for a music folder or recordings for the tag. A folder
-/// turns up in `Dj::picked`.
+/// What to choose in Windows' own chooser.
 #[cfg(windows)]
-pub fn pick(shared: &Arc<Shared>, recordings: bool) {
+pub enum Pick {
+    /// Turns up in `Dj::picked`.
+    Folder,
+    Recordings,
+    /// For the second screen.
+    Picture(crate::screen::Slot),
+}
+
+#[cfg(windows)]
+pub fn pick(shared: &Arc<Shared>, what: Pick) {
     use windows::Win32::System::Com::*;
-    use windows::core::w;
+    use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, *};
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let shared = shared.clone();
@@ -664,10 +672,17 @@ pub fn pick(shared: &Arc<Shared>, recordings: bool) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let choose = || -> windows::core::Result<Vec<String>> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            let kind = if recordings { FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT } else { FOS_PICKFOLDERS };
+            let kind = match what {
+                Pick::Folder => FOS_PICKFOLDERS,
+                Pick::Recordings => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
+                Pick::Picture(_) => FOS_FILEMUSTEXIST,
+            };
             d.SetOptions(d.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
-            if recordings {
-                d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sound"), pszSpec: w!("*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg") }])?;
+            let picture = HSTRING::from(crate::screen::KINDS);
+            match what {
+                Pick::Folder => {}
+                Pick::Recordings => d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sound"), pszSpec: w!("*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg") }])?,
+                Pick::Picture(_) => d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("GIFs, videos and pictures"), pszSpec: PCWSTR(picture.as_ptr()) }])?,
             }
             d.Show(Some(windows::Win32::Foundation::HWND(owner as *mut _)))?;
             let found = d.GetResults()?;
@@ -682,10 +697,11 @@ pub fn pick(shared: &Arc<Shared>, recordings: bool) {
         };
         // An error here is nearly always the person pressing Cancel.
         if let Ok(paths) = choose() {
-            if recordings {
-                tag::add(&shared, paths.into_iter().map(PathBuf::from).collect());
-            } else {
-                lock(&shared.dj).picked = paths.into_iter().next();
+            let mut paths = paths.into_iter().map(PathBuf::from);
+            match what {
+                Pick::Folder => lock(&shared.dj).picked = paths.next().map(|p| p.to_string_lossy().into_owned()),
+                Pick::Recordings => tag::add(&shared, paths.collect()),
+                Pick::Picture(slot) => paths.next().into_iter().for_each(|p| crate::screen::add(&shared, slot.clone(), p)),
             }
         }
         CoUninitialize();

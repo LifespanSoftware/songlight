@@ -23,6 +23,7 @@ the next day's if that one is already out.
 - Each DJ tag has its own colour. Change it in Settings, under DJ tags.
 - Arrange Home however you like: press Customise, drag the parts around, and make each one a third, half, two thirds or the full width. The page uses the whole window, and the picture of your lights grows or shrinks to fit.
 - Eleven more light shows: Rave, Eighties, Latin, Comet, Sunrise, Forest, Lava lamp, Storm, New Year, Winter and Carnival.
+- Second screen: loop a GIF, video or picture on a TV or projector plugged into the PC, and give each DJ tag its own to show while it plays. Set it up in Settings, under Second screen.
 
 ### Try it
 
@@ -35,6 +36,8 @@ the next day's if that one is already out.
 - In Settings, under DJ tags, press the coloured square beside a tag and choose another colour. Its button should change on the PC and in the Android app.
 - On Home, press Customise. Drag a part next to another, set both to 1/2, and press Done. Make the window bigger and smaller: the parts should stay side by side and your lights should fill the space left.
 - In the Android app, scroll to DJ and tap a tag. It should play on the PC.
+- Plug in a TV or projector, hold the Windows key, press P and choose Extend. In Settings, open Second screen, choose a GIF or video under All the time, pick the screen and tick Show the second screen. It should fill that screen and loop.
+- On Second screen, choose a different GIF beside one of your tags, then press that tag's button. Its GIF should take over for at least four seconds, then the loop should come back.
 - In Settings, under DJ tags, tick Also play one by itself as songs change and choose Every song. Skip to another song in a browser or music player, but not Spotify: a tag should play a few seconds later.
 
 ## [0.1.2] - 2026-12-28
