@@ -2,6 +2,7 @@
 use super::analyse::Facts;
 use super::decode::Song;
 use super::plan::stretch;
+use super::tag::Sound;
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 use std::time::Instant;
@@ -131,15 +132,20 @@ pub struct Mixer {
     level: f32,
     stopping: bool,
     pub heard: Option<Heard>,
-    /// The DJ's tags, said in turn, and how many blends apart.
-    pub tags: Vec<Arc<Song>>,
+    /// The DJ's tags that play by themselves, in turn, and how many blends apart. None if it's 0.
+    pub tags: Vec<Sound>,
     turn: usize,
     pub every: u32,
     blends: u32,
-    /// Say the tag at the next bar.
+    /// Say the next tag at the next bar.
     due: bool,
+    /// Someone pressed this one, so it plays on the next beat.
+    pressed: Option<Sound>,
     /// The tag being said, and the place in it.
-    saying: Option<(Arc<Song>, f64)>,
+    saying: Option<(Sound, f64)>,
+    /// One that was cut short, and how loud it still is.
+    leaving: Option<(Sound, f64)>,
+    leave: f32,
     /// Loudness of the music, which dips under the tag.
     under: f32,
     finished: Vec<Deck>,
@@ -147,7 +153,7 @@ pub struct Mixer {
 
 impl Default for Mixer {
     fn default() -> Self {
-        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, tags: vec![], turn: 0, every: 2, blends: 0, due: false, saying: None, under: 1.0, finished: Vec::with_capacity(8) }
+        Mixer { volume: 0.8, paused: false, now: None, next: None, level: 0.0, stopping: false, heard: None, tags: vec![], turn: 0, every: 2, blends: 0, due: false, pressed: None, saying: None, leaving: None, leave: 0.0, under: 1.0, finished: Vec::with_capacity(8) }
     }
 }
 
@@ -197,26 +203,64 @@ impl Mixer {
         true
     }
 
-    /// Says a tag at the next bar, or now if nothing is playing. The next in turn if none is named.
-    pub fn say(&mut self, which: Option<usize>) {
-        self.turn = which.unwrap_or(self.turn);
-        self.due = !self.tags.is_empty() && self.saying.is_none();
+    /// Plays a tag on the next beat, or now if there is no music. It takes over from any
+    /// other, and pressing the one that is playing stops it.
+    pub fn say(&mut self, tag: Sound) {
+        self.due = false;
+        if self.saying().is_some_and(|id| id == tag.id) {
+            self.pressed = None;
+            self.hush();
+        } else {
+            self.pressed = Some(tag);
+        }
     }
     pub fn unsay(&mut self) {
-        (self.due, self.saying) = (false, None);
+        (self.due, self.pressed, self.saying, self.leaving) = (false, None, None, None);
     }
     #[cfg(test)]
     pub fn saying_at(&self) -> Option<f64> {
         self.saying.as_ref().map(|s| s.1)
     }
+    /// The tag that is playing, or about to.
+    pub fn saying(&self) -> Option<&str> {
+        self.pressed.as_ref().or(self.saying.as_ref().map(|s| &s.0)).map(|s| s.id.as_str())
+    }
     pub fn is_saying(&self) -> bool {
-        self.due || self.saying.is_some()
+        self.due || self.saying().is_some() || self.leaving.is_some()
     }
 
-    fn next_tag(&mut self) -> Option<(Arc<Song>, f64)> {
+    /// Fades the tag out quickly, because cutting it off would click.
+    fn hush(&mut self) {
+        if self.saying.is_some() {
+            (self.leaving, self.leave) = (self.saying.take(), 1.0);
+        }
+    }
+
+    fn start_pressed(&mut self) {
+        if let Some(tag) = self.pressed.take() {
+            self.hush();
+            self.saying = Some((tag, 0.0));
+        }
+    }
+
+    fn next_tag(&mut self) -> Option<(Sound, f64)> {
         let i = self.turn % self.tags.len().max(1);
         self.turn = i + 1;
         Some((self.tags.get(i)?.clone(), 0.0))
+    }
+
+    /// The tag's sound now, with the end of one that was cut short.
+    fn voice(&mut self, rate: f64) -> [f32; 2] {
+        let now = speak(&mut self.saying, rate);
+        if self.leaving.is_none() {
+            return now;
+        }
+        let old = speak(&mut self.leaving, rate).map(|v| v * self.leave);
+        self.leave -= (1.0 / (rate * 0.02)) as f32;
+        if self.leave <= 0.0 {
+            self.leaving = None;
+        }
+        [now[0] + old[0], now[1] + old[1]]
     }
 
     pub fn stop(&mut self) {
@@ -232,20 +276,20 @@ impl Mixer {
         self.note(at);
         for frame in out {
             *frame = [0.0; 2];
-            let Some(old) = &mut self.now else {
-                // Trying the tag out with no music.
-                if std::mem::take(&mut self.due) {
-                    self.saying = self.next_tag();
-                }
-                *frame = speak(&mut self.saying, rate).map(|v| limit(v * self.volume));
+            if self.now.is_none() || self.paused && self.level == 0.0 {
+                // No music to wait for.
+                self.start_pressed();
+                *frame = self.voice(rate).map(|v| limit(v * self.volume));
                 continue;
-            };
-            let bar = (old.beat() / 4.0).floor();
+            }
+            let Some(old) = &mut self.now else { continue };
+            let was = old.beat();
             let want = if self.stopping || self.paused { 0.0 } else { self.volume };
             self.level += (want - self.level) * pace;
             if self.paused && self.level < 0.001 {
                 // Holds its place until someone presses play.
                 self.level = 0.0;
+                (self.saying, self.leaving) = (None, None);
                 continue;
             }
 
@@ -258,7 +302,7 @@ impl Mixer {
                         let per_beat = new.facts.bpm * new.speed / (old.facts.bpm * old.speed);
                         new.go_to(b.enter + (old.beat() - b.start) * per_beat);
                         b.begun = true;
-                        self.due |= !self.tags.is_empty() && self.blends % self.every.max(1) == 0;
+                        self.due |= !self.tags.is_empty() && self.every > 0 && self.blends % self.every == 0;
                         self.blends += 1;
                     }
                     let [a, c, a_bass, c_bass] = levels(p, b.speed.is_some());
@@ -272,23 +316,29 @@ impl Mixer {
                     (sound, old.over())
                 }
             };
-            let new_bar = (old.beat() / 4.0).floor() > bar;
-            if self.due && (finished || new_bar) {
+            let new_beat = old.beat().floor() > was.floor();
+            let new_bar = (old.beat() / 4.0).floor() > (was / 4.0).floor();
+            if self.pressed.is_some() && (finished || new_beat) {
+                self.start_pressed();
+            } else if self.due && (finished || new_bar) {
                 self.due = false;
-                self.saying = self.next_tag();
+                // One that someone pressed is left to finish.
+                if self.saying.is_none() {
+                    self.saying = self.next_tag();
+                }
             }
             if finished {
                 self.finished.extend(self.now.take());
                 self.now = self.next.take().map(|(d, _)| d);
             }
             self.under += (if self.saying.is_some() { DIP } else { 1.0 } - self.under) * dip;
-            let tag = speak(&mut self.saying, rate);
+            let tag = self.voice(rate);
             *frame = [0, 1].map(|c| limit((sound[c] * self.under + tag[c]) * self.level));
             if self.stopping && self.level < 0.002 {
                 self.finished.extend(self.now.take());
                 self.finished.extend(self.next.take().map(|(d, _)| d));
                 self.level = 0.0;
-                (self.due, self.saying) = (false, None);
+                self.unsay();
             }
         }
     }
@@ -310,8 +360,8 @@ impl Mixer {
 const DIP: f32 = 0.4;
 
 /// The tag's sound now, and moves on.
-fn speak(saying: &mut Option<(Arc<Song>, f64)>, out_rate: f64) -> [f32; 2] {
-    let Some((song, at)) = saying else { return [0.0; 2] };
+fn speak(saying: &mut Option<(Sound, f64)>, out_rate: f64) -> [f32; 2] {
+    let Some((Sound { song, .. }, at)) = saying else { return [0.0; 2] };
     let (i, t) = (*at as usize, at.fract() as f32);
     let get = |k: usize| song.frames.get(k).copied().unwrap_or_default().map(|v| v as f32 / 32768.0);
     let (a, b) = (get(i), get(i + 1));

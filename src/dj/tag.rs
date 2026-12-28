@@ -1,7 +1,8 @@
-//! The DJ's tag: a few words said over the mix now and then.
+//! The DJ's tags: sentences and sound files played over the music, by a button or now and then.
 use super::decode::{self, Song};
-use crate::{lock, Shared};
-use serde::{Deserialize, Serialize};
+use crate::{lock, model::Rgb, Shared};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,43 +10,125 @@ use std::time::Duration;
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Play one by itself as songs change. The buttons work either way.
     pub on: bool,
-    /// Use the recordings instead of saying the words.
+    /// By itself, play the recordings rather than the sentences.
     pub recorded: bool,
-    pub words: String,
+    /// Older versions had only one, called `words`.
+    #[serde(alias = "words", deserialize_with = "one_or_more")]
+    pub sentences: Vec<String>,
     /// Windows' name for the voice. Its usual one when empty.
     pub voice: String,
     /// Names of files in SongLight's own folder, played in turn.
     pub recordings: Vec<String>,
+    /// The colour of each one's button, by id.
+    pub colours: BTreeMap<String, Rgb>,
     /// Said at every blend, every second one, and so on.
     pub every: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { on: false, recorded: false, words: "You're in the mix with SongLight".into(), voice: String::new(), recordings: vec![], every: 2 }
+        Settings { on: false, recorded: false, sentences: vec!["You're in the mix with SongLight".into()], voice: String::new(), recordings: vec![], colours: BTreeMap::new(), every: 2 }
     }
 }
 
 impl Settings {
-    /// Whether this would sound different.
+    fn ids(&self) -> impl Iterator<Item = String> + '_ {
+        self.sentences.iter().map(|w| sentence_id(w)).chain(self.recordings.iter().map(|f| file_id(f)))
+    }
+
+    /// The colour chosen for this one, or else one by its place in the list.
+    pub fn colour(&self, id: &str) -> Rgb {
+        let place = || self.ids().position(|i| i == id).unwrap_or(0) % COLOURS.len();
+        self.colours.get(id).copied().unwrap_or_else(|| COLOURS[place()].1)
+    }
+
+    /// Gives new tags the colour used least, so buttons stay easy to tell apart, and
+    /// forgets the colours of ones that are gone.
+    pub fn colour_new(&mut self) {
+        let ids: Vec<String> = self.ids().collect();
+        self.colours.retain(|id, _| ids.contains(id));
+        for id in ids {
+            if !self.colours.contains_key(&id) {
+                let used = |c: Rgb| self.colours.values().filter(|v| **v == c).count();
+                let c = COLOURS.iter().map(|c| c.1).min_by_key(|c| used(*c)).unwrap();
+                self.colours.insert(id, c);
+            }
+        }
+    }
+
+    /// Changes a sentence and keeps its colour.
+    pub fn rename(&mut self, i: usize, words: String) {
+        let colour = self.colour(&sentence_id(&self.sentences[i]));
+        self.sentences[i] = words;
+        self.colours.insert(sentence_id(&self.sentences[i]), colour);
+    }
+
+    /// Whether other sounds would be needed.
     fn differs(&self, o: &Settings) -> bool {
-        (self.on, self.recorded) != (o.on, o.recorded)
-            || self.on && if self.recorded { self.recordings != o.recordings } else { (self.voice.as_str(), self.words.trim()) != (&o.voice, o.words.trim()) }
+        (&self.sentences, &self.voice, &self.recordings) != (&o.sentences, &o.voice, &o.recordings)
     }
 }
+
+fn one_or_more<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Either::deserialize(d)? {
+        Either::One(s) => vec![s],
+        Either::More(v) => v,
+    })
+}
+
+/// A tag that is ready to play.
+#[derive(Clone)]
+pub struct Sound {
+    pub id: String,
+    /// What its button says.
+    pub name: String,
+    pub recorded: bool,
+    pub song: Arc<Song>,
+}
+
+pub fn sentence_id(words: &str) -> String {
+    format!("words:{}", words.trim())
+}
+pub fn file_id(name: &str) -> String {
+    format!("file:{name}")
+}
+/// A file's name without its ending.
+pub fn short(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |n| n.0)
+}
+
+/// Colours for the buttons. All are bright enough for dark letters.
+pub const COLOURS: [(&str, Rgb); 8] = [
+    ("Red", [255, 107, 107]),
+    ("Blue", [96, 165, 250]),
+    ("Yellow", [250, 204, 21]),
+    ("Green", [74, 222, 128]),
+    ("Pink", [244, 114, 182]),
+    ("Turquoise", [45, 212, 191]),
+    ("Orange", [251, 146, 60]),
+    ("Purple", [181, 148, 255]),
+];
 
 /// Letters in the words. Longer ones get in the way of the music.
 pub const MOST: usize = 120;
 /// Seconds a recording can last.
 const LONGEST: u64 = 30;
-/// Recordings that can be kept.
+/// Recordings that can be kept, and sentences.
 pub const FILES: usize = 20;
+pub const SENTENCES: usize = 12;
 
 #[derive(Default)]
 pub struct State {
-    /// Ready to play, with the name of the file each came from.
-    pub sounds: Vec<(String, Arc<Song>)>,
+    /// Ready to play.
+    pub sounds: Vec<Sound>,
     pub problem: String,
     /// Voices this PC has.
     pub voices: Vec<String>,
@@ -55,20 +138,23 @@ pub struct State {
     pub refused: String,
 }
 
-/// Gets the tag ready whenever it changes.
+/// Gets the tags ready whenever they change.
 pub fn run(shared: Arc<Shared>) {
     let voices = speech::voices();
     lock(&shared.tag).voices = voices;
-    let (mut seen, mut done) = (None, None);
+    let (mut seen, mut done): (_, Option<Settings>) = (None, None);
     while !shared.stopping() {
         std::thread::sleep(Duration::from_millis(400));
         let now = lock(&shared.cfg).dj.tag.clone();
         let settled = seen.replace(now.clone()) == Some(now.clone());
         // Wait for a pause in typing.
-        if !settled || done.as_ref().is_some_and(|d: &Settings| !d.differs(&now)) {
+        if !settled || done.as_ref().is_some_and(|d| !d.differs(&now)) {
             continue;
         }
-        let (sounds, problem) = make(&now, &folder());
+        // Keep the ones that are the same, so only new ones take any time.
+        let same_voice = done.as_ref().is_some_and(|d| d.voice == now.voice);
+        let have: Vec<Sound> = lock(&shared.tag).sounds.iter().filter(|s| s.recorded || same_voice).cloned().collect();
+        let (sounds, problem) = make(&now, &folder(), &have);
         let mut t = lock(&shared.tag);
         (t.sounds, t.problem) = (sounds, problem);
         done = Some(now);
@@ -80,23 +166,27 @@ fn folder() -> PathBuf {
 }
 
 /// Everything that can be played, and the first thing that went wrong.
-fn make(s: &Settings, folder: &Path) -> (Vec<(String, Arc<Song>)>, String) {
-    let mut out = (vec![], String::new());
-    if s.on && s.recorded {
-        for name in &s.recordings {
-            match recording(&folder.join(name)) {
-                Ok(song) => out.0.push((name.clone(), Arc::new(song))),
-                Err(e) if out.1.is_empty() => out.1 = format!("{name} {e}"),
-                Err(_) => {}
-            }
+fn make(s: &Settings, folder: &Path, have: &[Sound]) -> (Vec<Sound>, String) {
+    let sentences = s.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty());
+    let sentences = sentences.map(|w| (sentence_id(w), w.to_string(), false));
+    let files = s.recordings.iter().map(|f| (file_id(f), f.clone(), true));
+    let (mut out, mut problem): (Vec<Sound>, _) = (vec![], String::new());
+    for (id, text, recorded) in sentences.chain(files) {
+        if out.iter().any(|o| o.id == id) {
+            continue;
         }
-    } else if s.on && !s.words.trim().is_empty() {
-        match spoken(s.words.trim(), &s.voice) {
-            Ok(song) => out.0.push((String::new(), Arc::new(song))),
-            Err(e) => out.1 = e,
+        if let Some(old) = have.iter().find(|h| h.id == id) {
+            out.push(old.clone());
+            continue;
+        }
+        let made = if recorded { recording(&folder.join(&text)).map_err(|e| format!("{text} {e}")) } else { spoken(&text, &s.voice) };
+        match made {
+            Ok(song) => out.push(Sound { id, name: if recorded { short(&text).into() } else { text }, recorded, song: Arc::new(song) }),
+            Err(e) if problem.is_empty() => problem = e,
+            Err(_) => {}
         }
     }
-    out
+    (out, problem)
 }
 
 fn spoken(words: &str, voice: &str) -> Result<Song, String> {
@@ -269,11 +359,43 @@ mod tests {
         assert!(refused.contains("Long.wav is longer than 30 seconds") && refused.contains("bad.mp3 "), "{refused}");
         assert_eq!(copy_in(&[a.clone(), a], &kept, 1).0.len(), 1);
 
-        let s = Settings { on: true, recorded: true, recordings: vec!["gone.wav".into(), "Tag.wav".into()], ..Default::default() };
-        let (sounds, problem) = make(&s, &kept);
-        assert_eq!(sounds.len(), 1, "one missing file does not stop the others");
+        let s = Settings { sentences: vec![" ".into()], recordings: vec!["gone.wav".into(), "Tag.wav".into()], ..Default::default() };
+        let (sounds, problem) = make(&s, &kept, &[]);
+        assert_eq!(sounds.iter().map(|s| (&*s.id, &*s.name)).collect::<Vec<_>>(), [("file:Tag.wav", "Tag")], "one missing file does not stop the others");
+        // Ones already made are kept as they are.
+        let again = make(&Settings { recordings: vec!["Tag 2.wav".into(), "Tag.wav".into()], ..s }, &kept, &sounds).0;
+        assert!(again.len() == 2 && Arc::ptr_eq(&again[1].song, &sounds[0].song));
         assert!(problem.starts_with("gone.wav could not be opened"), "{problem}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_tag_has_its_own_colour_and_keeps_it() {
+        let mut t = Settings { sentences: vec!["One".into(), "Two".into()], recordings: vec!["Horn.wav".into()], ..Default::default() };
+        t.colour_new();
+        let of = |t: &Settings| [sentence_id("Two"), file_id("Horn.wav")].map(|i| t.colour(&i));
+        let was = of(&t);
+        assert!(was[0] != was[1] && t.colours.len() == 3);
+        t.sentences.remove(0);
+        t.recordings.extend((0..5).map(|i| format!("{i}.wav")));
+        t.colour_new();
+        assert_eq!(of(&t), was, "others coming and going changes nothing");
+        let mut all: Vec<_> = t.colours.values().collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 7);
+        t.rename(0, "Two again".into());
+        t.colour_new();
+        assert_eq!(t.colour(&sentence_id("Two again")), was[0]);
+    }
+
+    #[test]
+    fn a_single_sentence_from_an_older_version_is_kept() {
+        let old: Settings = serde_json::from_str(r#"{"on":true,"words":"DJ Sam"}"#).unwrap();
+        assert!(old.on && old.sentences == ["DJ Sam"]);
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        assert_eq!(again, old);
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), Settings::default());
     }
 
     #[cfg(windows)]

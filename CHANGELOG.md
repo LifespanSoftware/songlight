@@ -12,12 +12,21 @@ the next day's if that one is already out.
 - The Speed slider reaches much further. At 100%, Flow, Wave and Breathe run about eight times quicker than at 50%, and Pulse and Split change colour on every beat.
 - Speed now works on Chase, Bounce, Fill and Sparkle too. With three or more lights, Chase, Bounce and Fill move twice on every beat at high speeds. No light flashes more than three times a second.
 - Light shows that don't follow the beat can run up to four times their usual pace, up from double. Flickering and twinkling ones still stop at double.
+- DJ tags can now have up to 12 sentences as well as your sound files, and they work with any music except Spotify, not just your own mix.
+
+### Added
+
+- DJ tags: a button for every sentence and sound file. Press one and it plays over the music on the next beat, and press it again to stop it. They're on the DJ page and in the Android app, and you can add them to Home.
+- Each DJ tag has its own colour. Press Edit tags on the DJ page to change it.
 
 ### Try it
 
 - Play a song, open Show and choose Automatic with Flow. Move Speed from 50% to 100%: the colours should change much quicker.
 - Choose Pulse with Speed at 100%. The colour should change on every beat.
 - With three or more lights, choose Chase. At 50% the light moves once a beat, and at 100% twice.
+- On DJ, press Edit tags, add a second sentence and a sound file, then press Done. Press each button: it should play, light up in its own colour, and stop when pressed again.
+- Press Edit tags, then the coloured square beside a tag, and choose another colour. Its button should change on the PC and in the Android app.
+- In the Android app, scroll to DJ and tap a tag. It should play on the PC.
 
 ## [0.1.2] - 2026-12-28
 

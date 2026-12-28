@@ -93,8 +93,8 @@ impl Shared {
     pub fn dj_view(&self, cfg: &dj::Settings) -> dj::View {
         // Spotify's rules don't allow its music to overlap with anything else.
         let spotify = lock(&self.music).track.as_ref().is_some_and(|t| t.playing && t.player == "Spotify");
-        let tag = cfg.tag.on && !lock(&self.tag).sounds.is_empty();
-        lock(&self.dj).view(cfg, spotify, tag)
+        let tags = lock(&self.tag).sounds.iter().map(|s| (s.id.clone(), s.name.clone(), cfg.tag.colour(&s.id))).collect();
+        lock(&self.dj).view(cfg, spotify, tags)
     }
 
     /// The beat comes from a phone's microphone, which hears the speakers just as people do.

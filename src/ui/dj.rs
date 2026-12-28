@@ -19,7 +19,7 @@ impl App {
         // Files can also be dropped onto the window.
         let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
         if let Some(p) = dropped.first() {
-            if cfg.dj.tag.on && cfg.dj.tag.recorded && dropped.iter().all(|p| p.is_file()) {
+            if self.tagging && dropped.iter().all(|p| p.is_file()) {
                 dj::tag::add(&self.shared, dropped);
             } else {
                 let folder = if p.is_dir() { Some(p.as_path()) } else { p.parent() };
@@ -39,10 +39,8 @@ impl App {
         ui.label(RichText::new(cfg.dj.style.hint()).color(MUTED));
         ui.add_space(18.0);
         self.own_music(ui, cfg);
-        if !cfg.dj.source().is_empty() {
-            ui.add_space(26.0);
-            self.dj_tag(ui, cfg);
-        }
+        ui.add_space(26.0);
+        self.dj_tags(ui, cfg);
         ui.add_space(26.0);
         self.spotify_playlist(ui, cfg);
     }
@@ -326,86 +324,116 @@ impl App {
         ui.add_space(12.0);
     }
 
-    fn dj_tag(&mut self, ui: &mut Ui, cfg: &mut Config) {
-        ui.label(RichText::new("DJ tag").size(18.0));
-        ui.add_space(4.0);
-        ui.checkbox(&mut cfg.dj.tag.on, "Say who's playing now and then, as one song blends into the next");
-        if !cfg.dj.tag.on {
+    /// A button for every tag. Also on Home.
+    pub fn tag_buttons(&mut self, ui: &mut Ui, cfg: &Config) {
+        let t = &cfg.dj.tag;
+        let v = self.shared.dj_view(&cfg.dj);
+        let sentences = t.sentences.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| (dj::tag::sentence_id(w), w));
+        let all: Vec<_> = sentences.chain(t.recordings.iter().map(|f| (dj::tag::file_id(f), dj::tag::short(f)))).collect();
+        if all.is_empty() {
+            ui.label(RichText::new("No tags yet. Add a sentence or a sound file on the DJ page.").color(MUTED));
             return;
         }
-        let ready = self.shared.dj_view(&cfg.dj).can_say;
-        let t = &mut cfg.dj.tag;
-        let (problem, refused, voices, sounds) = {
-            let mut s = lock(&self.shared.tag);
-            t.recordings.append(&mut s.added);
-            (s.problem.clone(), s.refused.clone(), s.voices.clone(), s.sounds.iter().map(|s| s.0.clone()).collect::<Vec<_>>())
-        };
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            for (r, name) in [(false, "Say these words"), (true, "Play my own tags")] {
-                if choice(ui, t.recorded == r, name).clicked() {
-                    t.recorded = r;
+        ui.horizontal_wrapped(|ui| {
+            for (id, name) in all {
+                let on = v.saying.as_ref() == Some(&id);
+                let ready = v.can_say && v.tags.iter().any(|t| t.0 == id);
+                let text = if name.chars().count() > 30 { format!("{}...", name.chars().take(28).collect::<String>().trim_end()) } else { name.to_string() };
+                // Dark until it plays, then the full colour.
+                let c = t.colour(&id);
+                let [r, g, b] = c.map(|k| (k as f32 * 0.32) as u8);
+                let (fill, line) = (Color32::from_rgb(r, g, b), Color32::from_rgb(c[0], c[1], c[2]));
+                let b = Button::new(RichText::new(&text).color(if on { ROOM } else { TEXT })).fill(if on { line } else { fill }).stroke(Stroke::new(1.5, line)).min_size(vec2(110.0, 46.0));
+                let r = ui.add_enabled(ready, b);
+                r.widget_info(|| WidgetInfo::selected(egui::Role::Button, ready, on, name));
+                if (if text == name { r } else { r.on_hover_text(name) }).clicked() {
+                    lock(&self.shared.dj).asks.push(Ask::Say(Some(id)));
                 }
             }
         });
+        if !v.can_say && !v.tags.is_empty() {
+            ui.label(RichText::new("Pause Spotify to use these. Its rules don't let other apps play over its music.").color(MUTED));
+        }
+    }
+
+    fn dj_tags(&mut self, ui: &mut Ui, cfg: &mut Config) {
+        let (problem, refused, voices) = {
+            let mut s = lock(&self.shared.tag);
+            cfg.dj.tag.recordings.append(&mut s.added);
+            cfg.dj.tag.colour_new();
+            (s.problem.clone(), s.refused.clone(), s.voices.clone())
+        };
+        ui.label(RichText::new("DJ tags").size(18.0));
+        ui.label(RichText::new("Press one to play it over the music. Press it again to stop it.").color(MUTED));
         ui.add_space(8.0);
-        if t.recorded {
-            let mut gone = None;
-            for (i, name) in t.recordings.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let place = sounds.iter().position(|s| s == name);
-                    if ui.add_enabled(ready && place.is_some(), Button::new("Play").min_size(vec2(60.0, 30.0))).clicked() {
-                        lock(&self.shared.dj).asks.push(Ask::Say(place));
-                    }
-                    if ui.add(Button::new("Remove").min_size(vec2(70.0, 30.0))).on_hover_text("Your original file is kept").clicked() {
-                        gone = Some(i);
-                    }
-                    ui.add(Label::new(name.rsplit_once('.').map_or(name.as_str(), |n| n.0)).truncate());
-                });
-            }
-            if let Some(i) = gone {
-                dj::tag::remove(&t.recordings.remove(i));
-            }
-            ui.horizontal(|ui| {
-                #[cfg(windows)]
-                if ui.add_enabled(t.recordings.len() < dj::tag::FILES, Button::new("Add tags").min_size(vec2(90.0, 34.0))).clicked() {
-                    dj::pick(&self.shared, true);
-                }
-                let about = if t.recordings.len() > 1 { "Played in turn. You can drop files here too" } else { "Sound files up to 30 seconds. You can drop them here too" };
-                ui.label(RichText::new(about).color(MUTED));
-            });
-            if !refused.is_empty() {
-                ui.label(RichText::new(refused).color(WARN));
-            }
-        } else {
-            ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut t.words).background_color(CONTROL).char_limit(dj::tag::MOST).hint_text("DJ Sam in the mix").desired_width(360.0).margin(Margin::symmetric(8, 8)));
-                if voices.len() > 1 {
-                    let name = |v: &str| v.replace("Microsoft ", "");
-                    let now = if voices.contains(&t.voice) { name(&t.voice) } else { "Usual voice".into() };
-                    ComboBox::from_id_salt("tag voice").width(150.0).selected_text(now).show_ui(ui, |ui| {
-                        for v in &voices {
-                            ui.selectable_value(&mut t.voice, v.clone(), name(v));
-                        }
-                    });
-                }
+        self.tag_buttons(ui, cfg);
+        ui.add_space(8.0);
+        if ui.add(Button::new(if self.tagging { "Done" } else { "Edit tags" }).min_size(vec2(90.0, 34.0))).clicked() {
+            self.tagging = !self.tagging;
+        }
+        let t = &mut cfg.dj.tag;
+        if self.tagging {
+            ui.add_space(8.0);
+            Frame::new().fill(PANEL).corner_radius(8.0).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                edit_sentences(ui, t, &voices);
+                ui.add_space(14.0);
+                self.edit_files(ui, t, &refused);
             });
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            for (n, name) in [(1, "Every song"), (2, "Every 2 songs"), (4, "Every 4 songs")] {
-                if choice(ui, t.every == n, name).clicked() {
-                    t.every = n;
-                }
-            }
-            ui.add_space(12.0);
-            if ui.add_enabled(ready, Button::new("Say it now").min_size(vec2(100.0, 34.0))).clicked() {
-                lock(&self.shared.dj).asks.push(Ask::Say(None));
-            }
-        });
         if !problem.is_empty() {
             ui.add_space(4.0);
             ui.label(RichText::new(problem).color(WARN));
+        }
+        if cfg.dj.source().is_empty() {
+            return;
+        }
+        let t = &mut cfg.dj.tag;
+        ui.add_space(10.0);
+        ui.checkbox(&mut t.on, "In your own mix, also play one by itself as songs change");
+        if t.on {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                for (r, name) in [(false, "Sentences"), (true, "Sound files")] {
+                    if choice(ui, t.recorded == r, name).clicked() {
+                        t.recorded = r;
+                    }
+                }
+                ui.add_space(12.0);
+                for (n, name) in [(1, "Every song"), (2, "Every 2 songs"), (4, "Every 4 songs")] {
+                    if choice(ui, t.every == n, name).clicked() {
+                        t.every = n;
+                    }
+                }
+            });
+        }
+    }
+
+    fn edit_files(&self, ui: &mut Ui, t: &mut dj::tag::Settings, refused: &str) {
+        ui.label("Sound files");
+        ui.add_space(4.0);
+        let mut gone = None;
+        for (i, name) in t.recordings.clone().iter().enumerate() {
+            ui.horizontal(|ui| {
+                pick_colour(ui, t, &dj::tag::file_id(name));
+                if ui.add(Button::new("Remove").min_size(vec2(70.0, 30.0))).on_hover_text("Your original file is kept").clicked() {
+                    gone = Some(i);
+                }
+                ui.add(Label::new(dj::tag::short(name)).truncate());
+            });
+        }
+        if let Some(i) = gone {
+            dj::tag::remove(&t.recordings.remove(i));
+        }
+        ui.horizontal(|ui| {
+            #[cfg(windows)]
+            if ui.add_enabled(t.recordings.len() < dj::tag::FILES, Button::new("Add sound files").min_size(vec2(120.0, 34.0))).clicked() {
+                dj::pick(&self.shared, true);
+            }
+            ui.label(RichText::new("Up to 30 seconds each. You can drop them here too").color(MUTED));
+        });
+        if !refused.is_empty() {
+            ui.label(RichText::new(refused).color(WARN));
         }
     }
 
@@ -498,4 +526,62 @@ impl App {
             }
         });
     }
+}
+
+/// Shows a tag's colour, and the others when pressed.
+fn pick_colour(ui: &mut Ui, t: &mut dj::tag::Settings, id: &str) {
+    let square = |c: Rgb| Button::new("").fill(Color32::from_rgb(c[0], c[1], c[2])).min_size(vec2(34.0, 34.0));
+    let now = t.colour(id);
+    let r = ui.add(square(now));
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, "Colour"));
+    let r = r.on_hover_text("Change the colour");
+    egui::Popup::menu(&r).show(|ui| {
+        ui.horizontal(|ui| {
+            for (name, c) in dj::tag::COLOURS {
+                let line = Stroke::new(2.0, if c == now { TEXT } else { Color32::TRANSPARENT });
+                let b = ui.add(square(c).stroke(line));
+                b.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
+                if b.on_hover_text(name).clicked() {
+                    t.colours.insert(id.into(), c);
+                }
+            }
+        });
+    });
+}
+
+fn edit_sentences(ui: &mut Ui, t: &mut dj::tag::Settings, voices: &[String]) {
+    ui.label("Sentences");
+    ui.add_space(4.0);
+    let mut gone = None;
+    for i in 0..t.sentences.len() {
+        ui.horizontal(|ui| {
+            pick_colour(ui, t, &dj::tag::sentence_id(&t.sentences[i]));
+            if ui.add(Button::new("Remove").min_size(vec2(70.0, 34.0))).clicked() {
+                gone = Some(i);
+            }
+            let mut words = t.sentences[i].clone();
+            let edit = TextEdit::singleline(&mut words).id_salt(("tag words", i)).background_color(CONTROL).char_limit(dj::tag::MOST);
+            ui.add(edit.hint_text("DJ Sam in the mix").desired_width(420.0).margin(Margin::symmetric(8, 8)));
+            if words != t.sentences[i] {
+                t.rename(i, words);
+            }
+        });
+    }
+    if let Some(i) = gone {
+        t.sentences.remove(i);
+    }
+    ui.horizontal(|ui| {
+        if ui.add_enabled(t.sentences.len() < dj::tag::SENTENCES, Button::new("Add a sentence").min_size(vec2(120.0, 34.0))).clicked() {
+            t.sentences.push(String::new());
+        }
+        if voices.len() > 1 {
+            let name = |v: &str| v.replace("Microsoft ", "");
+            let now = if voices.contains(&t.voice) { name(&t.voice) } else { "Usual voice".into() };
+            ComboBox::from_id_salt("tag voice").width(150.0).selected_text(now).show_ui(ui, |ui| {
+                for v in voices {
+                    ui.selectable_value(&mut t.voice, v.clone(), name(v));
+                }
+            });
+        }
+    });
 }
