@@ -77,6 +77,8 @@ for _ in $(seq 40); do home && break; sleep 2; done
 home || bad "joins with the right one"; ok "joins with the right one"
 sleep 4
 box=$(in_vm "ip -4 -o addr show wlan0 | grep -oE '192.168.77.[0-9]+' | head -1")
+# A new address, so the browser needs the PIN again.
+press '{"do":"open","pin":"2468"}' "$box"
 other "curl -fsS -m 5 -b /tmp/c http://$box/state" | grep -q '"joined":"Home: up"' || bad "and is there on the home network"; ok "and is there on the home network"
 router_off
 in_vm 'reboot' || true
