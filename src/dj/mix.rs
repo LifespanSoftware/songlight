@@ -214,6 +214,12 @@ impl Mixer {
             self.pressed = Some(tag);
         }
     }
+    /// Plays the next one in turn, unless one is playing already.
+    pub fn say_next(&mut self) {
+        if !self.is_saying() {
+            self.pressed = self.next_tag().map(|t| t.0);
+        }
+    }
     pub fn unsay(&mut self) {
         (self.due, self.pressed, self.saying, self.leaving) = (false, None, None, None);
     }

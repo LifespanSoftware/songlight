@@ -469,6 +469,7 @@ pub fn run(shared: Arc<Shared>) {
     let mut began = Instant::now();
     let (mut seed, mut skip) = (0u64, false);
     let mut bad = 0;
+    let mut others = tag::Changes::default();
     while !shared.stopping() {
         std::thread::sleep(Duration::from_millis(20));
         let cfg = lock(&shared.cfg).dj.clone();
@@ -536,6 +537,11 @@ pub fn run(shared: Arc<Shared>) {
             lock(&shared.dj).saying = m.saying().map(String::from);
             (m.playing().is_some(), m.is_saying())
         };
+        // Songs changing in another player on this PC count too.
+        let song = lock(&shared.music).track.as_ref().filter(|t| t.playing && !on && !busy).map(|t| t.key());
+        if others.due(song, cfg.tag.every, Instant::now()) && shared.dj_view(&cfg).can_say {
+            lock(&mixer).say_next();
+        }
         if !on && !busy && !saying {
             speakers = None;
         } else if speakers.as_ref().is_none_or(|s| s.lost()) && retry.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
@@ -847,7 +853,8 @@ pub mod tests {
         let (two, one) = (tag("two", 2), tag("one", 1));
         m.tags = vec![two.clone(), one.clone()];
         // With no music it is said at once, for trying it out.
-        m.say(two.clone());
+        m.say_next();
+        assert_eq!(m.saying(), Some("two"));
         let out = play(&mut m, 3.0);
         let heard = out.iter().filter(|f| f[0] > 0.1).count() as f32 / 44100.0;
         assert!((1.95..2.05).contains(&heard) && !m.is_saying(), "{heard}");

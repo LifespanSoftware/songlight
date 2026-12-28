@@ -54,9 +54,7 @@ impl App {
                         }
                     }
                     Part::Tags => {
-                        ui.label(RichText::new("DJ tags").color(MUTED));
-                        ui.add_space(4.0);
-                        self.tag_buttons(ui, cfg);
+                        self.tag_panel(ui, cfg);
                     }
                     Part::Dj => {
                         ui.label(RichText::new("DJ").color(MUTED));

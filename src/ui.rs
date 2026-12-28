@@ -50,8 +50,6 @@ pub struct App {
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
     choosing: bool,
-    /// Editing the DJ's tags.
-    tagging: bool,
     finding: String,
 }
 
@@ -68,7 +66,6 @@ impl App {
             arranging: false,
             server: String::new(),
             choosing: false,
-            tagging: false,
             finding: String::new(),
             saved,
             save_check: Instant::now(),
@@ -188,7 +185,7 @@ impl App {
     }
 
     fn show_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
-        let controls = 330.0;
+        let controls = if cfg.dj.tag.is_empty() { 330.0 } else { 430.0 };
         let height = (ui.available_height() - controls).max(180.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         self.stage(ui, rect, &resp, cfg, live);
@@ -211,6 +208,10 @@ impl App {
                     slider(ui, "Brightness", &mut cfg.brightness);
                 });
                 ui.add_space(16.0);
+                if !cfg.dj.tag.is_empty() {
+                    self.tag_panel(ui, cfg);
+                    ui.add_space(16.0);
+                }
                 match cfg.mode {
                     Mode::Auto => self.auto_controls(ui, cfg, live, music, audio),
                     Mode::Show => show_controls(ui, cfg),
