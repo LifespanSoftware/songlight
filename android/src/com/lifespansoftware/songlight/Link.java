@@ -30,6 +30,8 @@ final class Link implements Closeable {
     static final class Pc {
         final String id, name, host;
         final int port;
+        /** Where a SongLight Box has its setup page. Empty for a PC, which shows codes itself. */
+        String page = "";
 
         Pc(String id, String name, String host, int port) {
             this.id = id;
@@ -106,10 +108,10 @@ final class Link implements Closeable {
         try (Link l = new Link(host, port)) {
             Crypto.Pairing p = new Crypto.Pairing(phoneId, code);
             String[] r = l.ask("SL1 PAIR " + phoneId + " " + Crypto.hex(p.hello()));
-            if (r[1].equals("NOCODE")) throw new Problem("The PC isn't showing a code. On its Phone page, press Pair a phone.", false);
+            if (r[1].equals("NOCODE")) throw new Problem("There is no code to use yet. Press Pair a phone on the PC's Phone page, or on the box's setup page.", false);
             if (!r[1].equals("PAIR") || r.length < 3) throw new IOException("Unexpected answer");
             r = l.ask("SL1 PROOF " + Crypto.hex(p.prove(Crypto.unhex(r[2]))));
-            if (r[1].equals("WRONG")) throw new Problem("That code isn't right. Check it on the PC and try again.", false);
+            if (r[1].equals("WRONG")) throw new Problem("That code isn't right. Check it and try again.", false);
             if (!r[1].equals("OK") || r.length < 5) throw new IOException("Unexpected answer");
             String name = new String(Crypto.unhex(r[4]), StandardCharsets.UTF_8);
             if (!p.pcIsRight(Crypto.unhex(r[2]), r[3], name)) throw new GeneralSecurityException("The PC could not prove itself");
@@ -122,7 +124,7 @@ final class Link implements Closeable {
         try {
             byte[] mine = Crypto.random(32);
             String[] r = l.ask("SL1 HELLO " + phoneId + " " + Crypto.hex(mine));
-            if (r[1].equals("UNKNOWN")) throw new Problem("The PC doesn't recognise this phone any more. Pair it again.", true);
+            if (r[1].equals("UNKNOWN")) throw new Problem("This phone isn't paired any more. Pair it again with a new code.", true);
             if (!r[1].equals("HELLO") || r.length < 3) throw new IOException("Unexpected answer");
             byte[] theirs = Crypto.unhex(r[2]);
             l.toPc = Crypto.Channel.toPc(key, mine, theirs);
@@ -162,6 +164,7 @@ final class Link implements Closeable {
     /** Asks the whole network who is there, and the last known address too, then waits for answers. */
     static Collection<Pc> find(int millis, String last) {
         Map<String, Pc> found = new LinkedHashMap<>();
+        Map<String, String> pages = new java.util.HashMap<>();
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
             byte[] q = Crypto.utf8("SongLight?");
@@ -193,11 +196,14 @@ final class Link implements Closeable {
                     } catch (RuntimeException ignored) {
                         // Not an answer we understand.
                     }
+                } else if (r.length == 3 && r[0].equals("SongLight+") && r[1].matches("\\d{1,5}")) {
+                    pages.put(r[2], "http://" + p.getAddress().getHostAddress() + (r[1].equals("80") ? "/" : ":" + r[1] + "/"));
                 }
             }
         } catch (IOException ignored) {
             // No network. The list stays empty.
         }
+        for (Pc pc : found.values()) pc.page = pages.getOrDefault(pc.id, "");
         return found.values();
     }
 

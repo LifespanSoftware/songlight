@@ -169,7 +169,7 @@ pub fn search(shared: &Arc<Shared>) {
     });
 }
 
-fn search_on(from: SocketAddr, to: SocketAddr, time: Duration, mut found: impl FnMut(NetBox)) -> Result<(), String> {
+pub(crate) fn search_on(from: SocketAddr, to: SocketAddr, time: Duration, mut found: impl FnMut(NetBox)) -> Result<(), String> {
     // Boxes reply to this port whichever one asked, so it has to be free.
     let sock = UdpSocket::bind(from).map_err(|e| match e.kind() {
         std::io::ErrorKind::AddrInUse => "Another lighting program is using Art-Net. Close it and search again.".to_string(),
@@ -215,8 +215,13 @@ fn clean(b: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Pretends these adapters are plugged in, and no others.
+    pub(crate) fn plug_in(shared: &Shared, ports: &[&str]) {
+        lock(&shared.devices).ports = ports.iter().map(|id| Port { id: id.to_string(), name: "FT232R USB UART".into(), usb: true, likely: true }).collect();
+    }
     use serialport::UsbPortInfo;
     #[cfg(unix)]
     use std::io::{Read, Write};

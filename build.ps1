@@ -30,10 +30,17 @@ if (Test-Path android\out\SongLight-unsigned.apk) {
     $files += 'SongLight-Android.apk'
 }
 
+# The same goes for SongLight Box, for Raspberry Pi and Proxmox.
+if (Test-Path box\out\songlight-box-x86_64) {
+    Copy-Item box\out\songlight-box-* dist
+    $files += (Get-ChildItem dist\songlight-box-*).Name
+}
+
 $sums = foreach ($f in $files) {
     '{0}  {1}' -f (Get-FileHash "dist\$f" -Algorithm SHA256).Hash.ToLower(), $f
 }
-[IO.File]::WriteAllLines("$dist\SHA256SUMS.txt", [string[]]$sums)
+# Linux line ends, as SongLight Box reads this too.
+[IO.File]::WriteAllText("$dist\SHA256SUMS.txt", ($sums -join "`n") + "`n")
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [IO.File]::WriteAllLines("$dist\notes.md", [string[]](Run cargo run --locked -q -p release '--' notes))
 Write-Host "Built SongLight $version in dist"

@@ -55,7 +55,7 @@ pc_says() { for _ in $(seq 20); do tail -1 out/pc.log | grep -qE "$1" && { echo 
 
 adb shell am start -W -n $app/.MainActivity > /dev/null
 sleep 6; shot 1-find
-tap "Enter the PC's address"
+tap "Enter an address"
 adb shell input text 10.0.2.2
 tap Next
 adb shell input text "$code"

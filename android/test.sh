@@ -11,3 +11,7 @@ sleep 3
 java -cp "$out" com.lifespansoftware.songlight.LinkTest "$(sed -n 's/^CODE //p' "$out/pc.log")"
 grep -q 'beats 1[89] bpm Some(120' "$out/pc.log" || grep -q 'beats 2[01] bpm Some(120' "$out/pc.log" || { echo "FAIL  hears 120 BPM"; tail -3 "$out/pc.log"; exit 1; }
 echo "ok    hears 120 BPM"
+kill $pc; wait $pc 2> /dev/null || true
+BOX=1 ./target/debug/examples/headless > "$out/box.log" & pc=$!
+sleep 2
+java -cp "$out" com.lifespansoftware.songlight.LinkTest BOX

@@ -84,6 +84,11 @@ impl Remote {
         self.connected.contains_key(id)
     }
 
+    /// Any phone is connected.
+    pub fn anyone(&self) -> bool {
+        !self.connected.is_empty()
+    }
+
     /// Uses up one try. Returns the code to test against, if there still is one.
     fn take_try(&mut self) -> Option<String> {
         let c = self.code.as_mut()?;
@@ -134,7 +139,15 @@ impl Remote {
 }
 
 pub fn pc_name() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This PC".into())
+    if let Ok(n) = std::env::var("COMPUTERNAME") {
+        return n;
+    }
+    match std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim() {
+        "" => "This PC".into(),
+        // What a SongLight Box is called until someone renames it.
+        "songlight" => "SongLight Box".into(),
+        n => n.into(),
+    }
 }
 
 /// This PC's address on the home network. Nothing is sent to find it.
@@ -145,7 +158,7 @@ pub fn local_address() -> Option<IpAddr> {
 }
 
 /// Only devices on a private network may talk to the app at all.
-fn nearby(a: &SocketAddr) -> bool {
+pub(crate) fn nearby(a: &SocketAddr) -> bool {
     match a.ip() {
         IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
         IpAddr::V6(ip) => ip.is_loopback(),
@@ -199,6 +212,12 @@ fn serve(shared: &Arc<Shared>, port: u16) -> std::io::Result<()> {
                 let id = lock(&shared.cfg).phones.pc_id.clone();
                 let answer = format!("SongLight! {port} {id} {}", hex(pc_name().as_bytes()));
                 let _ = udp.send_to(answer.as_bytes(), from);
+                // Boxes have no screen to show a code on, so say where their setup page is.
+                // Older versions of the app skip this.
+                let host = lock(&shared.host);
+                if host.on {
+                    let _ = udp.send_to(format!("SongLight+ {} {id}", host.web_port).as_bytes(), from);
+                }
             }
         }
         while let Ok((stream, from)) = tcp.accept() {
@@ -352,7 +371,12 @@ fn state(shared: &Shared, id: &str) -> Value {
     let cfg = lock(&shared.cfg).clone();
     let live = lock(&shared.live).clone();
     let (music, _) = shared.now();
-    let dj = shared.dj_view(&cfg.dj);
+    let (boxed, from_pc) = {
+        let h = lock(&shared.host);
+        (h.on, h.from_pc().is_some())
+    };
+    // A box has no speakers, so there is no DJ on it.
+    let dj = (!boxed).then(|| shared.dj_view(&cfg.dj));
     let ears = shared.heard_in_the_room();
     let styles = Style::ALL.map(|s| (s, s.label(), s.hint()));
     let r = lock(&shared.remote);
@@ -367,6 +391,8 @@ fn state(shared: &Shared, id: &str) -> Value {
         })
         .collect();
     let (ok, output) = match &live.output {
+        _ if from_pc => (true, "A PC is running the lights".to_string()),
+        dmx::Status::Preview if boxed => (true, "No DMX adapter plugged in".to_string()),
         dmx::Status::Preview => (true, "No DMX adapter chosen on the PC".to_string()),
         dmx::Status::Sending(_) => (true, String::new()),
         dmx::Status::Problem(p) => (false, p.clone()),
@@ -381,7 +407,7 @@ fn state(shared: &Shared, id: &str) -> Value {
         .collect();
     let effects = Effect::ALL.map(|e| (e, e.hint()));
     json!({
-        "t": "state", "name": pc_name(), "version": env!("CARGO_PKG_VERSION"),
+        "t": "state", "box": boxed, "name": pc_name(), "version": env!("CARGO_PKG_VERSION"),
         "mode": cfg.mode, "effect": cfg.effect, "show": cfg.show, "shows": all, "now": live.effect,
         "effects": effects,
         "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.speed,

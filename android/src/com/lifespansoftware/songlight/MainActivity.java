@@ -71,6 +71,19 @@ public final class MainActivity extends Activity implements Hub.Screen {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    /** Nothing is drawn while another app is in front. */
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         hub.attach(null);
@@ -153,6 +166,10 @@ public final class MainActivity extends Activity implements Hub.Screen {
                 break;
             case "player":
                 MusicService.press(this, m.getString("button"));
+                break;
+            case "page":
+                // Only ever a box on the home network, which can't have a certificate.
+                if (m.getString("url").matches("http://[0-9.]+(:\\d+)?/")) open(new Intent(Intent.ACTION_VIEW, Uri.parse(m.getString("url"))));
                 break;
             case "songAccess":
                 open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));

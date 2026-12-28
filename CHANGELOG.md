@@ -23,6 +23,9 @@ the next day's if that one is already out.
 - Music buttons in the Android app: start and stop the DJ, play, pause and skip, and set its style and volume. They work Spotify and other players on the PC too, or the phone's own player while the lights follow the phone.
 - A timing slider for speakers that play late, such as Bluetooth ones. The lights wait up to a second, so they land on the beat you hear. It's in Settings under Connection, and in the Android app.
 - DJ tag: SongLight says a few words of your choice, such as your DJ name, as one song blends into the next. The music dips under it. Pick a Windows voice, or add tags you already have as sound files and they play in turn. Choose how often, and press Say it now on the PC or in the Android app.
+- SongLight Box: run the lights from a Raspberry Pi, with your USB DMX adapter plugged into it and no cable to the PC. Write one file to a memory card, plug it in, and set it up from your phone. It plays every effect and light show without a PC, and makes its own Wi-Fi when there is none.
+- SongLight Box for Proxmox: one command makes a small container with the USB DMX adapter passed through to it. It keeps working when the adapter is unplugged and put back.
+- SongLight on the PC finds a SongLight Box under Search the network, and runs its lights over Wi-Fi when you press Use.
 
 ### Changed
 
@@ -33,6 +36,7 @@ the next day's if that one is already out.
 ### Fixed
 
 - Changing to another adapter or box turns off the lights on the one you leave. They used to stay on their last colour.
+- The Android app could freeze when you opened another app, so Android closed it and the lights stopped following your phone. It also uses less battery now, as it only draws the lights when they can be seen and are changing.
 
 ### Try it
 
@@ -63,6 +67,13 @@ the next day's if that one is already out.
 - With Pulse chosen and a song playing, move Lights wait in the Android app to 0.50 s: the lights fall behind the beat. Put it back to 0.00 s: they match again.
 - On DJ, turn on DJ tag, type your DJ name and press Say it now: a voice says it. Start the mix and press Next song: it's said as the next song comes in, with the music quieter under it.
 - Choose Play my own tags, press Add tags and pick two short sound files, then press Say it now twice: each one plays. Remove takes one off the list, and your original file is still there.
+- Write SongLight-Pi.img.xz to a memory card with Raspberry Pi Imager, put it in the Pi and turn it on: within three minutes your phone can join a Wi-Fi called SongLight, password songlight, and it offers the setup page.
+- On that page, choose a PIN, then your Wi-Fi: the SongLight Wi-Fi goes away, and the Android app finds SongLight Box on your own Wi-Fi.
+- On Proxmox, run the command from docs/BOX.md: it ends with an address, and that page shows your DMX adapter in use.
+- On the setup page, set up your lights and press Test on one: only that light turns white.
+- In the Android app, choose the box, press Open the box's setup page, then Pair a phone, and type the code: Light shows and Colour work with the PC turned off.
+- Unplug the adapter from the box and plug it back in: the lights come back by themselves.
+- On the PC, in Settings, open Connection, press Search the network, then Use beside the box: the PC's lights play through it. Close SongLight: the lights go dark, and Blackout in the Android app brings them back.
 
 ## [0.1.1] - 2026-12-27
 

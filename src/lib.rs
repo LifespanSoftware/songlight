@@ -4,6 +4,7 @@ pub mod dj;
 pub mod dmx;
 pub mod engine;
 pub mod guard;
+pub mod host;
 pub mod jellyfin;
 pub mod late;
 pub mod model;
@@ -35,6 +36,7 @@ pub struct Shared {
     /// Buttons pressed for the music player.
     pub controls: Mutex<Vec<music::Control>>,
     pub spotify: Mutex<spotify::State>,
+    pub host: Mutex<host::State>,
     pub jellyfin: Mutex<jellyfin::State>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
@@ -68,6 +70,7 @@ impl Shared {
             tag: Default::default(),
             controls: Default::default(),
             spotify: Default::default(),
+            host: Default::default(),
             jellyfin: Default::default(),
             test: Mutex::new(None),
         })
@@ -134,7 +137,8 @@ pub fn run_output(shared: Arc<Shared>) {
         };
         let blackout = shared.blackout.load(Ordering::Relaxed);
         let looks = engine.step(dt, &cfg, track.as_ref(), &audio, blackout, test);
-        let status = sender.send(&cfg.output, &engine::render(&cfg.lights, &looks));
+        let from_pc = lock(&shared.host).from_pc();
+        let status = sender.send(&cfg.output, &from_pc.unwrap_or_else(|| engine::render(&cfg.lights, &looks)));
         *lock(&shared.live) = Live { looks, effect: engine.current_effect(), output: status };
         if let Some(rest) = frame.checked_sub(start.elapsed()) {
             std::thread::sleep(rest);

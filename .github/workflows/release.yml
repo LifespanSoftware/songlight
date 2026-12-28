@@ -35,7 +35,7 @@ jobs:
           go=true
           if [ -n "$(git tag --list "v$version")" ]; then
             go=false
-            if ! git diff --quiet "v$version" HEAD -- src android/src android/res android/assets android/AndroidManifest.xml assets build.rs installer.nsi Cargo.toml; then
+            if ! git diff --quiet "v$version" HEAD -- src android/src android/res android/assets android/AndroidManifest.xml assets box build.rs installer.nsi Cargo.toml; then
               echo "::warning::The app has changed since v$version. Add it to the changelog to start a new version."
             else
               echo "v$version is already out. Nothing to do."
@@ -52,8 +52,13 @@ jobs:
     if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/android.yml
 
+  box:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/box.yml
+
   release:
-    needs: [plan, android]
+    needs: [plan, android, box]
     # Runs on the owner's own Windows PC.
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 60
@@ -73,6 +78,12 @@ jobs:
           name: android-unsigned
           path: android/out
 
+      - name: Fetch SongLight Box
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: box
+          path: box/out
+
       - name: Test and build
         run: .\build.ps1
 
@@ -81,5 +92,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          gh release create "v$env:VERSION" dist/SongLight-Setup.exe dist/SongLight-Portable.zip dist/SongLight-Android.apk dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "SongLight $env:VERSION" --notes-file dist/notes.md
+          gh release create "v$env:VERSION" dist/SongLight-Setup.exe dist/SongLight-Portable.zip dist/SongLight-Android.apk (Get-ChildItem dist/songlight-box-*).FullName dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "SongLight $env:VERSION" --notes-file dist/notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release' }
+
+  pi-image:
+    # Large, so it goes straight from GitHub's machine rather than through the owner's PC.
+    needs: [plan, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-image
+      - name: Add the Raspberry Pi image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh release upload "v$VERSION" SongLight-Pi.img.xz --repo "$GITHUB_REPOSITORY"
