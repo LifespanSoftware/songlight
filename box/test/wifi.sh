@@ -38,9 +38,10 @@ router_on() { in_vm 'ip netns exec other ip addr flush dev wlan2; ip netns exec 
   ip netns exec other hostapd -B /root/router.conf > /tmp/hostapd.log
   ip netns exec other dnsmasq --conf-file=/dev/null --port=0 --interface=wlan2 --dhcp-range=192.168.77.10,192.168.77.50 --pid-file=/run/router-dhcp.pid --log-facility=/tmp/dnsmasq.log'; }
 router_off() { in_vm 'pkill hostapd; kill $(cat /run/router-dhcp.pid); sleep 1' || true; }
-phone_on() { in_vm 'rm -f /var/lib/dhcp/phone.leases; ip netns exec other wpa_supplicant -B -P /run/phone.pid -i wlan1 -c /root/phone.conf -f /tmp/wpa.log > /dev/null
-  ip netns exec other timeout 60 dhclient -1 -sf /bin/true -lf /var/lib/dhcp/phone.leases -pf /run/dhclient.phone.pid wlan1
-  a=$(awk "/fixed-address/ { print \$2 }" /var/lib/dhcp/phone.leases | tail -1 | tr -d ";"); ip netns exec other ip addr flush dev wlan1; ip netns exec other ip addr add "$a/24" dev wlan1; echo "the phone has $a"'; }
+phone_on() { in_vm 'ip netns exec other wpa_supplicant -B -P /run/phone.pid -i wlan1 -c /root/phone.conf -f /tmp/wpa.log > /dev/null
+  ip netns exec other timeout 60 dhclient -1 -sf /bin/true wlan1; sleep 1
+  a=$(journalctl -t dnsmasq-dhcp --no-pager | grep -oE "DHCPACK.wlan0. [0-9.]+" | tail -1 | cut -d" " -f2)
+  ip netns exec other ip addr flush dev wlan1; ip netns exec other ip addr add "$a/24" dev wlan1; echo "the phone has $a"'; }
 phone_off() { in_vm 'kill $(cat /run/phone.pid); pkill -x dhclient; ip netns exec other ip addr flush dev wlan1' || true; }
 apart() { in_vm 'ip netns add other; for w in wlan1 wlan2; do iw phy "phy$(iw dev $w info | awk "/wiphy/ { print \$2 }")" set netns name other; ip netns exec other ip link set $w up; done; ip netns exec other ip link set lo up'; }
 # The other radios live apart, like other machines.
