@@ -40,7 +40,7 @@ a { color: #8abeff; }
 </head>
 <body>
 <main>
-  <header><h1 id="name">SongLight Box</h1><p id="summary" class="muted" role="status" style="margin:6px 0 0"></p></header>
+  <header><h1 id="name">SongLight Box</h1><p id="summary" class="muted" role="status" style="margin:6px 0 0"></p><button id="light" style="margin-top:14px" hidden>Turn the lights back on</button></header>
   <p id="problem" class="warn" role="alert" hidden></p>
 
   <form id="door" hidden>
@@ -156,6 +156,7 @@ function draw() {
   $('door').hidden = now.open
   $('inside').hidden = !now.open
   if (!now.open) {
+    $('light').hidden = true
     $('summary').textContent = ''
     $('doorTitle').textContent = now.new ? 'Choose a PIN' : 'Type the PIN'
     $('doorAbout').textContent = now.new ? "It stops other people on your Wi-Fi changing your lights. Use 4 to 8 numbers you'll remember." : ''
@@ -166,6 +167,7 @@ function draw() {
   }
   const using = now.ports.find(p => p.using)
   $('summary').textContent = now.pc ? 'A PC is running the lights' : !using ? 'No DMX adapter in use' : !now.ok ? '' : now.dark ? 'The lights are blacked out' : 'Running the lights'
+  $('light').hidden = !now.dark || now.pc
   $('name2').textContent = now.name
   $('version').textContent = now.version
   drawWifi()
@@ -270,6 +272,7 @@ $('save').onclick = async () => {
   const lights = draft.map(l => ({ name: l.name, address: Math.max(1, Math.min(512, Math.round(l.address) || 1)), kind: l.kind }))
   if (await act({ do: 'lights', lights })) { draft = null; $('save').hidden = true; $('lights').dataset.key = '' ; refresh() }
 }
+$('light').onclick = () => act({ do: 'dark', on: false })
 $('pair').onclick = () => act({ do: 'code' })
 refresh()
 </script>

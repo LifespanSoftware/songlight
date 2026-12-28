@@ -15,7 +15,7 @@ echo "$(hostname -I | cut -d' ' -f1) pve.test pve" >> /etc/hosts
 wget -qO /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
 echo "deb [signed-by=/usr/share/keyrings/proxmox-archive-keyring.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription" > /etc/apt/sources.list.d/pve.list
 apt-get update -q
-echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections
+printf "postfix postfix/main_mailer_type select No configuration\ngrub-pc grub-pc/install_devices multiselect /dev/vda\n" | debconf-set-selections
 apt-get install -yq proxmox-ve postfix chrony
 rm -f /etc/apt/sources.list.d/pve-enterprise.*
 second=$(basename "$(dirname "$(grep -l 52:54:00:00:00:02 /sys/class/net/*/address)")")

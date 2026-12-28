@@ -52,7 +52,7 @@ curl -fsSL https://github.com/LifespanSoftware/songlight/releases/latest/downloa
 
 ## From the PC
 
-In **Settings**, open **Connection**, press **Search the network**, then **Use** beside the box. The PC runs the lights while SongLight is open there. The lights and their numbers come from the PC's own settings. When you close it they go dark; press **Blackout** in the Android app to bring the box's own show back.
+In **Settings**, open **Connection**, press **Search the network**, then **Use** beside the box. The PC runs the lights while SongLight is open there. The lights and their numbers come from the PC's own settings. When you close it they go dark; press **Blackout** in the Android app, or **Turn the lights back on** on the setup page, to bring the box's own show back.
 
 Other lighting programs can use it too, as an Art-Net box.
 

@@ -18,6 +18,10 @@ fn stop_politely() {
 fn stop_politely() {}
 
 fn main() {
+    // Where the installer keeps the settings, for commands typed by hand.
+    if std::env::var_os("APPDATA").is_none() && std::path::Path::new("/var/lib/SongLight").is_dir() {
+        std::env::set_var("APPDATA", "/var/lib");
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (port, own_wifi) = match args[..] {
