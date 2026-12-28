@@ -36,7 +36,7 @@ main() {
   fi
   curl -fsSL --retry 3 -o "$tmp/$file" "$from/$file" || fail "it could not be downloaded."
   curl -fsSL --retry 3 -o "$tmp/sums" "$from/SHA256SUMS.txt" || fail "its checksums could not be downloaded."
-  (cd "$tmp" && awk -v f="$file" '$2 == f' sums > one && [ -s one ] && sha256sum -c --quiet one) || fail "the download was damaged. Try again."
+  (cd "$tmp" && tr -d '\r' < sums | awk -v f="$file" '$2 == f' > one && [ -s one ] && sha256sum -c --quiet one) || fail "the download was damaged. Try again."
   chmod 755 "$tmp/$file"
 
   mkdir -p "$root$lib" "$root/usr/local/bin" "$root/etc/sysusers.d" "$root/etc/systemd/system" "$root/etc/default"
@@ -83,7 +83,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 curl -fsSL --retry 3 -O "$home/download/v$new/SHA256SUMS.txt"
 curl -fsSL --retry 3 -O "$home/download/v$new/songlight-box-install.sh"
-grep ' songlight-box-install.sh$' SHA256SUMS.txt | sha256sum -c --quiet
+tr -d '\r' < SHA256SUMS.txt | grep ' songlight-box-install.sh$' | sha256sum -c --quiet
 bash songlight-box-install.sh "v$new"
 END
   chmod 755 "$root$lib/prepare" "$root$lib/update"

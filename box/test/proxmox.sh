@@ -37,6 +37,7 @@ sleep 15
 wait_for_vm
 in_vm 'for _ in $(seq 60); do pvesh get /version > /dev/null 2>&1 && break; sleep 2; done; pveversion; uname -r'
 to_vm box/out /root/box
+in_vm "sed -i 's/$/\r/' /root/box/SHA256SUMS.txt" # as the Windows PC that makes the release may write it
 echo "--- What people see"
 in_vm 'SONGLIGHT_FROM=http://10.0.3.200:8000 bash -c "cd /root/box; python3 -m http.server 8000 > /dev/null 2>&1 & sleep 1; bash /root/box/songlight-box-proxmox.sh; kill \$!"' | tee "$work/said"
 echo "---"

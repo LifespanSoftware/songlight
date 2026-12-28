@@ -25,5 +25,6 @@ jobs:
       - run: .\build.ps1
       - run: |
           cmd /c echo RESULT dist/SongLight-Setup.exe (Get-ChildItem dist/songlight-box-*).FullName dist/SHA256SUMS.txt
+          if ([IO.File]::ReadAllText("$pwd\dist\SHA256SUMS.txt").Contains("`r")) { throw "Windows line ends" }
           Get-Content dist/SHA256SUMS.txt | ForEach-Object { "RESULT $_" }
           Get-Content box/out/SHA256SUMS.txt | ForEach-Object { "RESULT box $_" }
