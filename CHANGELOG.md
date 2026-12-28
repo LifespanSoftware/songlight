@@ -15,7 +15,7 @@ the next day's if that one is already out.
 - DJ tags are now set up in Settings, under DJ tags. You can have up to 12 sentences as well as your sound files.
 - DJ tags play over music from any player on the PC except Spotify, not just your own mix. They can play by themselves as its songs change too.
 - Party light shows no longer repeat one movement. Most change to a new one every eight bars, and all the lights hit together when the beat drops.
-- Speed now works on party light shows with music playing. Slow speeds move on every other beat, and with eight or more lights, chases move twice on every beat at high speeds.
+- Speed now works on the chases, sweeps and fills in party light shows with music playing. Slow speeds move on every other beat, and with eight or more lights, high speeds move twice on every beat.
 
 ### Added
 
