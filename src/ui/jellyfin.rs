@@ -49,11 +49,17 @@ impl App {
                 return;
             }
             if all.is_some() {
-                ui.label(RichText::new("No Jellyfin player is open. Open Jellyfin on this PC, a TV or a phone, signed in as the same user, and it appears here.").color(MUTED));
+                ui.label(RichText::new("No Jellyfin player is open. Play your music in SongLight itself, or open Jellyfin on this PC, a TV or a phone, signed in as the same user, and it appears here.").color(MUTED));
                 ui.add_space(6.0);
-                if ui.add(Button::new("Open Jellyfin on this PC").min_size(vec2(0.0, 34.0))).clicked() {
-                    ui.ctx().open_url(OpenUrl::new_tab(format!("{}/web/", j.address)));
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(Button::new("Play in SongLight").min_size(vec2(0.0, button_height(ui)))).on_hover_text("Opens your Jellyfin library on DJ").clicked() {
+                        cfg.dj.from = songlight::dj::From::Jellyfin;
+                        self.page = super::Page::Dj;
+                    }
+                    if ui.add(Button::new("Open Jellyfin on this PC").min_size(vec2(0.0, button_height(ui)))).clicked() {
+                        ui.ctx().open_url(OpenUrl::new_tab(format!("{}/web/", cfg.dj.jellyfin.address)));
+                    }
+                });
             } else {
                 ui.label(RichText::new("Looking for players").color(MUTED));
             }
@@ -237,7 +243,6 @@ impl App {
                 jellyfin::disconnect(j);
                 self.server = j.address.clone();
                 *j = Default::default();
-                lock(&self.shared.jellyfin).lists = None;
             }
         });
         j.connected()

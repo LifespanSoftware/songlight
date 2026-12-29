@@ -29,6 +29,8 @@ fn main() {
         std::thread::spawn(move || songlight::screen::run(s));
         let s = shared.clone();
         std::thread::spawn(move || songlight::jellyfin::remote::run(s));
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::jellyfin::library::run(s));
     }
     #[cfg(windows)]
     {

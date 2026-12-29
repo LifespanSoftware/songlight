@@ -15,7 +15,8 @@ On Show, press Light shows and pick one. They run with or without music.
 DJ
 On DJ, choose a folder of music files and press Start the mix. SongLight blends
 the songs into one long set, with the lights in step. Music on your own
-Jellyfin server works too. It can also fill a playlist in your Spotify account.
+Jellyfin server works too: look through it or search it, then mix an album or play
+a song now or next. DJ can also fill a playlist in your Spotify account.
 
 JELLYFIN
 On Jellyfin, connect to your own server, then find music and play it on any

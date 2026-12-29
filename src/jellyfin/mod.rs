@@ -1,5 +1,6 @@
 //! Plays music from the person's own Jellyfin server. They approve SongLight in Jellyfin
 //! with a short code, so their password is never typed here.
+pub mod library;
 pub mod remote;
 
 use crate::web::{self, Request};
@@ -22,6 +23,8 @@ pub struct Settings {
     /// Lets this PC in. Windows locks it to the person's own account.
     key: String,
     pub chosen: Option<Chosen>,
+    /// Added to it since.
+    pub also: Vec<Chosen>,
     /// The player to control, by its device.
     pub player: String,
     /// Decides which songs are taken from a big library.
@@ -33,6 +36,17 @@ pub enum Kind {
     Everything,
     Playlist,
     Album,
+    Artist,
+    Genre,
+    Song,
+    Favourites,
+}
+
+impl Kind {
+    /// These can hold a whole library, so only some songs are taken.
+    pub fn big(self) -> bool {
+        matches!(self, Kind::Everything | Kind::Genre | Kind::Favourites)
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -46,20 +60,54 @@ impl Chosen {
     pub fn everything() -> Chosen {
         Chosen { kind: Kind::Everything, id: String::new(), name: "Whole library".into() }
     }
+    pub fn favourites() -> Chosen {
+        Chosen { kind: Kind::Favourites, id: String::new(), name: "Favourites".into() }
+    }
+    fn same(&self, o: &Chosen) -> bool {
+        self.kind == o.kind && self.id == o.id
+    }
 }
 
 /// Songs taken from a whole library, because each has to be fetched and listened to.
 pub const SOME: usize = 200;
 const MOST: usize = 1000;
+/// And from everything chosen together.
+const MOST_IN_ALL: usize = 2000;
 
 impl Settings {
     pub fn connected(&self) -> bool {
         !self.key.is_empty()
     }
+    /// Everything chosen, first to last.
+    pub fn picks(&self) -> impl Iterator<Item = &Chosen> {
+        self.chosen.iter().chain(&self.also)
+    }
+    pub fn has(&self, c: &Chosen) -> bool {
+        self.picks().any(|p| p.same(c))
+    }
+    /// Chooses only this.
+    pub fn only(&mut self, c: Chosen) {
+        (self.chosen, self.also) = (Some(c), vec![]);
+    }
+    pub fn add(&mut self, c: Chosen) {
+        if self.chosen.is_none() {
+            self.chosen = Some(c);
+        } else if !self.has(&c) {
+            self.also.push(c);
+        }
+    }
+    pub fn remove(&mut self, c: &Chosen) {
+        let mut left: Vec<Chosen> = self.picks().filter(|p| !p.same(c)).cloned().collect();
+        self.chosen = if left.is_empty() { None } else { Some(left.remove(0)) };
+        self.also = left;
+    }
     /// Changes when the list of songs would.
     pub fn source(&self) -> String {
-        let c = self.chosen.as_ref().filter(|_| self.connected());
-        c.map_or(String::new(), |c| format!("{}|{}|{:?}|{}|{}", self.address, self.user_id, c.kind, c.id, self.pick))
+        if !self.connected() || self.chosen.is_none() {
+            return String::new();
+        }
+        let picks: String = self.picks().map(|c| format!("|{:?} {}", c.kind, c.id)).collect();
+        format!("{}|{}|{}{picks}", self.address, self.user_id, self.pick)
     }
 }
 
@@ -101,9 +149,7 @@ pub struct State {
     pub phase: Phase,
     /// A finished connection, for the window to save.
     pub found: Option<Settings>,
-    /// Playlists and albums, once asked for.
-    pub lists: Option<Result<Vec<Chosen>, String>>,
-    pub looking: bool,
+    pub library: library::Library,
     pub remote: remote::Remote,
     cancel: bool,
 }
@@ -181,14 +227,22 @@ fn get(s: &Settings, token: &str, method: &str, path: &str, body: Option<Value>,
 }
 
 fn ask(s: &Settings, token: &str, method: &str, path: &str, body: Option<Value>, stop: &dyn Fn() -> bool) -> Result<Value, String> {
-    let b = get(s, token, method, path, body, 50_000_000, stop).map_err(|f| match f {
-        Fail::Away(e) => e,
-        Fail::Song(e) => format!("Jellyfin didn't understand: it {e}"),
-    })?;
+    read_answer(get(s, token, method, path, body, 50_000_000, stop)).map_err(words)
+}
+
+fn read_answer(b: Result<Vec<u8>, Fail>) -> Result<Value, Fail> {
+    let b = b?;
     if b.is_empty() {
         return Ok(Value::Null);
     }
-    serde_json::from_slice(&b).map_err(|_| "Something answered at that address, but it isn't Jellyfin".into())
+    serde_json::from_slice(&b).map_err(|_| Fail::Away("Something answered at that address, but it isn't Jellyfin".into()))
+}
+
+fn words(f: Fail) -> String {
+    match f {
+        Fail::Away(e) => e,
+        Fail::Song(e) => format!("Jellyfin didn't understand: it {e}"),
+    }
 }
 
 fn stopped(shared: &Shared) -> bool {
@@ -211,7 +265,6 @@ pub fn connect(shared: &Arc<Shared>, address: &str) {
         st.phase = match r {
             Ok(s) => {
                 st.found = Some(s);
-                st.lists = None;
                 Phase::Idle
             }
             Err(_) if st.cancel => Phase::Idle,
@@ -284,24 +337,19 @@ fn token(s: &Settings) -> Result<String, String> {
     open().filter(|t| plain_id(t)).ok_or_else(|| SIGNED_OUT.into())
 }
 
-/// Finds playlists and albums in the background.
-pub fn look(shared: &Arc<Shared>, s: &Settings) {
-    if std::mem::replace(&mut lock(&shared.jellyfin).looking, true) {
-        return;
-    }
-    let (shared, s) = (shared.clone(), s.clone());
-    std::thread::spawn(move || {
-        let r = lists(&s, &|| shared.stopping());
-        let mut st = lock(&shared.jellyfin);
-        (st.lists, st.looking) = (Some(r), false);
-    });
+/// Part of a list, and how many there are altogether.
+fn pages(s: &Settings, token: &str, path: &str, from: usize, limit: usize, stop: &dyn Fn() -> bool) -> Result<(Vec<Value>, usize), Fail> {
+    let path = format!("{path}&userId={}&enableUserData=false&startIndex={from}&limit={limit}", s.user_id);
+    let mut v = read_answer(get(s, token, "GET", &path, None, 50_000_000, stop))?;
+    let Value::Array(part) = v["Items"].take() else { return Ok((vec![], from)) };
+    let total = v["TotalRecordCount"].as_u64().unwrap_or(0) as usize;
+    Ok((part, total))
 }
 
-fn all(s: &Settings, token: &str, path: &str, most: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Value>, String> {
+fn every(s: &Settings, token: &str, path: &str, most: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Value>, Fail> {
     let mut out = vec![];
     while out.len() < most {
-        let mut v = ask(s, token, "GET", &format!("{path}&userId={}&enableUserData=false&startIndex={}&limit=500", s.user_id, out.len()), None, stop)?;
-        let Value::Array(part) = v["Items"].take() else { break };
+        let (part, _) = pages(s, token, path, out.len(), 500, stop)?;
         let n = part.len();
         out.extend(part);
         if n < 500 {
@@ -312,54 +360,65 @@ fn all(s: &Settings, token: &str, path: &str, most: usize, stop: &dyn Fn() -> bo
     Ok(out)
 }
 
-fn lists(s: &Settings, stop: &dyn Fn() -> bool) -> Result<Vec<Chosen>, String> {
-    let t = token(s)?;
-    let mut out = vec![Chosen::everything()];
-    for (kind, name) in [(Kind::Playlist, "Playlist"), (Kind::Album, "MusicAlbum")] {
-        let found = all(s, &t, &format!("/Items?includeItemTypes={name}&recursive=true&sortBy=SortName"), 10_000, stop)?;
-        out.extend(found.iter().filter_map(|v| {
-            // Playlists of films are no use here.
-            if kind == Kind::Playlist && v["MediaType"].as_str().is_some_and(|m| m == "Video") {
-                return None;
-            }
-            let id = v["Id"].as_str().filter(|i| plain_id(i))?;
-            let mut name = v["Name"].as_str()?.to_string();
-            if let Some(a) = v["AlbumArtist"].as_str().filter(|a| !a.is_empty()) {
-                name += &format!(", {a}");
-            }
-            Some(Chosen { kind, id: id.into(), name })
-        }));
+fn all(s: &Settings, token: &str, path: &str, most: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Value>, String> {
+    every(s, token, path, most, stop).map_err(words)
+}
+
+/// Where to ask for the songs in something.
+fn holding(kind: Kind, id: &str) -> String {
+    let songs = "/Items?includeItemTypes=Audio&recursive=true";
+    match kind {
+        Kind::Playlist => format!("/Playlists/{id}/Items?"),
+        Kind::Album => format!("{songs}&parentId={id}&sortBy=ParentIndexNumber,IndexNumber,SortName"),
+        Kind::Artist => format!("{songs}&artistIds={id}&sortBy=Album,ParentIndexNumber,IndexNumber,SortName"),
+        Kind::Genre => format!("{songs}&genreIds={id}&sortBy=SortName"),
+        Kind::Favourites => format!("{songs}&filters=IsFavorite&sortBy=SortName"),
+        Kind::Song => format!("/Items?ids={id}"),
+        Kind::Everything => format!("{songs}&sortBy=SortName"),
     }
-    Ok(out)
 }
 
 /// The songs in whatever was chosen.
 pub fn songs(s: &Settings, stop: &dyn Fn() -> bool) -> Result<Vec<Song>, String> {
-    let Some(c) = &s.chosen else { return Ok(vec![]) };
     let t = token(s)?;
-    let detail = "fields=MediaSources";
-    let found = match c.kind {
-        Kind::Playlist => all(s, &t, &format!("/Playlists/{}/Items?{detail}", c.id), MOST, stop)?,
-        Kind::Album => all(s, &t, &format!("/Items?parentId={}&includeItemTypes=Audio&recursive=true&{detail}", c.id), MOST, stop)?,
-        Kind::Everything => {
-            let every = all(s, &t, "/Items?includeItemTypes=Audio&recursive=true&sortBy=SortName", 50_000, stop)?;
-            let mut ids: Vec<&str> = every.iter().filter(|v| fits(v)).filter_map(|v| v["Id"].as_str().filter(|i| plain_id(i))).collect();
-            ids.sort_by_key(|id| order(id, s.pick));
-            ids.truncate(SOME);
-            let mut out = vec![];
-            for part in ids.chunks(50) {
-                out.extend(all(s, &t, &format!("/Items?ids={}&{detail}", part.join(",")), 50, stop)?);
-            }
-            out
+    let detail = "&fields=MediaSources";
+    let by_id = |ids: &[&str]| -> Result<Vec<Value>, Fail> {
+        let mut out = vec![];
+        for part in ids.chunks(50) {
+            out.extend(every(s, &t, &format!("{}{detail}", holding(Kind::Song, &part.join(","))), 50, stop)?);
         }
+        Ok(out)
     };
-    let mut out: Vec<Song> = vec![];
-    for song in found.iter().filter(|v| fits(v)).filter_map(read_song) {
-        // A playlist can hold the same song twice.
-        if !out.iter().any(|o| o.id == song.id) {
-            out.push(song);
+    let mut found = vec![];
+    let mut gone = None;
+    // Songs chosen one by one are asked for together.
+    let one: Vec<&str> = s.picks().filter(|c| c.kind == Kind::Song).map(|c| c.id.as_str()).collect();
+    found.extend(by_id(&one).map_err(words)?);
+    for c in s.picks().filter(|c| c.kind != Kind::Song) {
+        let part = if c.kind.big() {
+            every(s, &t, &holding(c.kind, &c.id), 50_000, stop).and_then(|all| {
+                let mut ids: Vec<&str> = all.iter().filter(|v| fits(v)).filter_map(|v| v["Id"].as_str().filter(|i| plain_id(i))).collect();
+                ids.sort_by_key(|id| order(id, s.pick));
+                ids.truncate(SOME);
+                by_id(&ids)
+            })
+        } else {
+            every(s, &t, &format!("{}{detail}", holding(c.kind, &c.id)), MOST, stop)
+        };
+        match part {
+            Ok(p) => found.extend(p),
+            // One that was deleted shouldn't spoil the rest.
+            Err(Fail::Song(e)) => gone = Some(Fail::Song(e)),
+            Err(e) => return Err(words(e)),
         }
     }
+    if let (true, Some(e)) = (found.is_empty(), gone) {
+        return Err(words(e));
+    }
+    // The same song can turn up twice.
+    let mut had = std::collections::HashSet::new();
+    let mut out: Vec<Song> = found.iter().filter(|v| fits(v)).filter_map(read_song).filter(|o| had.insert(o.id.clone())).collect();
+    out.truncate(MOST_IN_ALL);
     Ok(out)
 }
 
@@ -382,13 +441,15 @@ fn read_song(v: &Value) -> Option<Song> {
     let codec = file["MediaStreams"].as_array().and_then(|m| m.iter().find(|m| m["Type"] == "Audio")).and_then(|m| m["Codec"].as_str()).unwrap_or_default().to_lowercase();
     let known = ["mp3", "flac", "vorbis", "aac", "alac"].contains(&codec.as_str()) || codec.starts_with("pcm_");
     let holder = ["mp3", "flac", "ogg", "wav", "m4a", "mp4", "aac"].contains(&kind.as_str());
+    // Jellyfin hasn't looked inside a song that was only just added, but these hold one kind of sound.
+    let plain = codec.is_empty() && ["mp3", "flac", "wav"].contains(&kind.as_str());
     let album_art = || v["AlbumPrimaryImageTag"].as_str().and(v["AlbumId"].as_str());
     let art = v["ImageTags"]["Primary"].as_str().map(|_| id.as_str()).or_else(album_art).filter(|i| plain_id(i));
     Some(Song {
         title: v["Name"].as_str().unwrap_or("Unknown song").into(),
         artist: v["Artists"][0].as_str().or(v["AlbumArtist"].as_str()).unwrap_or_default().into(),
         version: file["ETag"].as_str().unwrap_or_default().into(),
-        original: (known && holder).then_some(kind),
+        original: ((known && holder) || plain).then_some(kind),
         art: art.map(String::from),
         id,
     })
@@ -488,10 +549,27 @@ mod tests {
         assert_eq!(song("mov,mp4,m4a", "aac").original, None);
         assert_eq!(song("m4a", "alac").original.as_deref(), Some("m4a"));
         assert_eq!(song("ogg", "opus").original, None);
+        assert_eq!((song("mp3", "").original.as_deref(), song("m4a", "").original), (Some("mp3"), None), "not looked inside yet");
         assert_eq!(song("wma", "wmav2").original, None);
         assert!(read_song(&json!({ "Id": "../secret", "Name": "T" })).is_none());
         assert!(fits(&json!({ "Type": "Audio", "RunTimeTicks": 2_000_000_000u64 })) && !fits(&json!({ "Type": "Audio", "RunTimeTicks": 50_000_000_000u64 })));
         assert!(!fits(&json!({ "Type": "Movie" })));
+    }
+
+    #[test]
+    fn music_can_be_added_and_taken_out() {
+        let c = |kind, id: &str| Chosen { kind, id: id.into(), name: id.into() };
+        let mut s: Settings = serde_json::from_value(json!({ "address": "http://nas", "key": "x", "pick": 1, "chosen": { "kind": "Album", "id": "a", "name": "a" } })).unwrap();
+        let first = s.source();
+        s.add(c(Kind::Song, "b"));
+        s.add(c(Kind::Song, "b"));
+        s.add(c(Kind::Album, "a"));
+        assert_eq!(s.picks().map(|p| &*p.id).collect::<Vec<_>>(), ["a", "b"]);
+        assert_ne!(s.source(), first);
+        s.remove(&c(Kind::Album, "a"));
+        assert!(s.chosen == Some(c(Kind::Song, "b")) && s.also.is_empty());
+        s.remove(&c(Kind::Song, "b"));
+        assert_eq!(s.source(), "");
     }
 
     #[test]

@@ -2,6 +2,7 @@ mod bar;
 mod dj;
 mod home;
 mod jellyfin;
+mod library;
 mod screen;
 mod settings;
 mod setup;
@@ -58,8 +59,7 @@ pub struct App {
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
-    choosing: bool,
-    finding: String,
+    shelf: library::Shelf,
 }
 
 impl App {
@@ -79,8 +79,7 @@ impl App {
             picture: Default::default(),
             jelly: Default::default(),
             server: String::new(),
-            choosing: false,
-            finding: String::new(),
+            shelf: Default::default(),
             saved,
             save_check: Instant::now(),
             save_problem: None,
@@ -106,6 +105,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_millis(33));
+        lock(&self.shared.dj).asks.append(&mut self.shelf.then);
         let before = lock(&self.shared.cfg).clone();
         let mut cfg = before.clone();
         let live = lock(&self.shared.live).clone();
@@ -978,7 +978,7 @@ const SWATCHES: &[(&str, Rgb)] = &[
 fn page(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         Frame::new().inner_margin(Margin::symmetric(24, 22)).show(ui, |ui| {
-            ui.set_max_width(980.0);
+            ui.set_max_width(ui.available_width().min(980.0));
             add(ui);
         });
     });

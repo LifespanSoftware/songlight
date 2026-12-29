@@ -27,7 +27,7 @@ SongLight opens on **Home**. Press **Customise** to choose what it shows and in 
 
 ## Jellyfin
 
-On **Jellyfin**, connect to your own server with a short code, then control any Jellyfin player signed in as you: a browser, a TV or a phone. Find music and play it, pause, skip, move through the song and change the volume. You can add the controls to **Home** too. The lights follow music that plays through this PC, so they won't hear a TV or phone elsewhere.
+On **Jellyfin**, connect to your own server with a short code, then control any Jellyfin player signed in as you: a browser, a TV or a phone. To play the music in SongLight itself, use **DJ** instead. Find music and play it, pause, skip, move through the song and change the volume. You can add the controls to **Home** too. The lights follow music that plays through this PC, so they won't hear a TV or phone elsewhere.
 
 ## Second screen
 
@@ -37,7 +37,7 @@ Plug a TV or projector into the PC and SongLight can loop a GIF, video or pictur
 
 On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and press **Start the mix**. SongLight listens to each song once to learn its speed, key and shape, then plays them as one long set with the beats matched and the lights in step. Your files are only read, and nothing about them leaves the PC.
 
-Music on your own [Jellyfin](https://jellyfin.org) server works too. Type its address, approve the code in Jellyfin's Quick Connect, and choose a playlist, album or your whole library (200 songs at a time). SongLight never sees your password. Over the internet it only connects with https.
+Music on your own [Jellyfin](https://jellyfin.org) server works too. Type its address, approve the code in Jellyfin's Quick Connect, then look through your albums, playlists, artists, genres and favourites, or search, without leaving SongLight. Mix a whole one, add it to what's in the mix already, or play a single song now or next. The music keeps playing while you change it. SongLight takes up to 200 songs at a time from your whole library, a genre or your favourites. SongLight never sees your password. Over the internet it only connects with https.
 
 In **Settings**, under **DJ tags**, add sentences and sound files. Each gets its own button on Show, on DJ and in the Android app, and plays over music from any player except Spotify, whose rules don't allow it. Sentences use one of Windows' voices, which work without the internet. Tags can also play by themselves as songs change.
 
