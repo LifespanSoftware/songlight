@@ -78,7 +78,17 @@ impl App {
             Part::Music => self.song(ui, cfg, music),
             Part::Brightness => slider(ui, "Brightness", &mut cfg.brightness),
             Part::Effects => {
-                ui.label(RichText::new("Automatic effects").color(MUTED));
+                let title = RichText::new("Automatic effects").color(MUTED);
+                if ui.available_width() > 460.0 {
+                    ui.horizontal(|ui| {
+                        ui.label(title);
+                        ui.add_space(20.0);
+                        slider(ui, "Brightness", &mut cfg.brightness);
+                    });
+                } else {
+                    ui.label(title);
+                    slider(ui, "Brightness", &mut cfg.brightness);
+                }
                 ui.add_space(4.0);
                 effect_choices(ui, cfg, live, audio);
             }
@@ -141,7 +151,8 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
             let (part, size) = parts[i];
             let rect = Rect::from_min_size(pos2(space.left() + x, space.top()), vec2(w, CARD));
             let grab = ui.interact(rect, ui.scope_id().with(("home part", part.label())), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
-            if grab.dragged() || grab.drag_stopped() {
+            // Pressing a button on the card picks the card up too, so wait until it really moves.
+            if (grab.dragged() && ui.input(|i| i.pointer.is_decidedly_dragging())) || grab.drag_stopped() {
                 (held, let_go) = (Some(i), grab.drag_stopped());
             }
             ui.painter().rect(rect, 8.0, PANEL, Stroke::new(1.0, if grab.hovered() { MUTED } else { LINE }), StrokeKind::Inside);
@@ -181,7 +192,10 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
         let to = tiles::drop_place(&places, at.x, at.y);
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if let_go {
-            step = Some((from, to));
+            // A button pressed on the card counts, not the drop that comes with it.
+            if step.is_none() && remove.is_none() {
+                step = Some((from, to));
+            }
         } else {
             // A line where it would go: after the last part of a row, or before any other.
             let row_end = places.iter().filter_map(|p| p.1.last()).any(|l| l.0 + 1 == to) && rects[to - 1].y_range().expand(GAP).contains(at.y);
@@ -208,7 +222,7 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
         cfg.home.remove(i);
     }
 
-    let others: Vec<Part> = Part::ALL.into_iter().filter(|p| !cfg.home.contains(p)).collect();
+    let others: Vec<Part> = Part::ALL.into_iter().filter(|p| !cfg.home.contains(p) && !(*p == Part::Brightness && cfg.home.contains(&Part::Effects))).collect();
     if !others.is_empty() {
         ui.add_space(8.0);
         ui.label(RichText::new("Add more").color(MUTED));
@@ -216,6 +230,7 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
             for part in others {
                 if ui.add(Button::new(part.label()).min_size(vec2(90.0, 38.0))).on_hover_text(part.about()).clicked() {
                     cfg.home.push(part);
+                    Part::tidy(&mut cfg.home);
                 }
             }
         });

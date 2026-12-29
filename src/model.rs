@@ -228,10 +228,16 @@ pub enum Part {
 impl Part {
     pub const ALL: [Part; 9] = [Part::Stage, Part::Music, Part::Brightness, Part::Effects, Part::Shows, Part::Colours, Part::Dj, Part::Tags, Part::Jellyfin];
     pub fn usual() -> Vec<Part> {
-        vec![Part::Stage, Part::Music, Part::Effects, Part::Brightness]
+        vec![Part::Stage, Part::Music, Part::Effects]
     }
     pub fn usual_sizes() -> BTreeMap<Part, Size> {
         [(Part::Music, Size::Half), (Part::Effects, Size::Half)].into()
+    }
+    /// Effects has the brightness slider in it, so it doesn't need a part of its own as well.
+    pub fn tidy(parts: &mut Vec<Part>) {
+        if parts.contains(&Part::Effects) {
+            parts.retain(|p| *p != Part::Brightness);
+        }
     }
     pub fn label(self) -> &'static str {
         ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags", "Jellyfin"][self as usize]
@@ -241,7 +247,7 @@ impl Part {
             "A picture of what each light is doing",
             "The song, its colours, and play and skip",
             "How bright every light is",
-            "Smart, Flow, Wave and the rest",
+            "Smart, Flow, Wave and the rest, and how bright the lights are",
             "Disco, Ocean, Fireworks and the rest",
             "Turn every light one colour",
             "Start, skip and stop your own mix",
@@ -260,6 +266,7 @@ fn known_parts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Part>, D::E
             _ => {}
         }
     }
+    Part::tidy(&mut parts);
     Ok(parts)
 }
 
@@ -403,6 +410,9 @@ mod tests {
         let c: Config = serde_json::from_str(r#"{"home":["Dj","Stage","SomethingNewer","Dj"]}"#).unwrap();
         assert_eq!(c.home, [Part::Dj, Part::Stage]);
         assert_eq!(serde_json::from_str::<Config>("{}").unwrap().home, Part::usual());
+        let home = |s: &str| serde_json::from_str::<Config>(s).unwrap().home;
+        assert_eq!(home(r#"{"home":["Stage","Brightness","Effects","Colours"]}"#), [Part::Stage, Part::Effects, Part::Colours]);
+        assert_eq!(home(r#"{"home":["Brightness","Stage"]}"#), [Part::Brightness, Part::Stage]);
         assert_eq!(serde_json::from_str::<Config>(r#"{"home":[]}"#).unwrap().home, []);
         // Pages arranged before there were sizes look the same as they did.
         assert!(c.home_sizes.is_empty());

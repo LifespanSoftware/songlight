@@ -5,6 +5,21 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
+## [0.1.4] - 2026-12-30
+
+### Changed
+
+- On Home, the brightness slider is now part of Automatic effects, so everything below moves up. Brightness only has a part of its own if you leave Automatic effects out.
+
+### Fixed
+
+- The Remove, < and > buttons work again when customising Home.
+
+### Try it
+
+- On Home, press Customise, then Remove on one of the parts. It should go, and you can put it back under Add more. The < and > buttons should move a part by one place.
+- On Home, move the brightness slider beside Automatic effects. The lights should dim and brighten.
+
 ## [0.1.3] - 2026-12-29
 
 ### Changed
