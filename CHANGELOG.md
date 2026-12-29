@@ -10,6 +10,8 @@ the next day's if that one is already out.
 ### Changed
 
 - On Home, the brightness slider is now part of Automatic effects, so everything below moves up. Brightness only has a part of its own if you leave Automatic effects out.
+- Home fits much more on one page. Its boxes, buttons and gaps are smaller, and when there's still too much for the window, the tallest boxes scroll inside instead of pushing the rest off the bottom.
+- On Home, DJ is now part of Now playing: start or stop your mix, set its volume and see the next song in the same box. DJ only has a part of its own if you leave Now playing out.
 
 ### Fixed
 
@@ -19,6 +21,8 @@ the next day's if that one is already out.
 
 - On Home, press Customise, then Remove on one of the parts. It should go, and you can put it back under Add more. The < and > buttons should move a part by one place.
 - On Home, move the brightness slider beside Automatic effects. The lights should dim and brighten.
+- Add every part to Home and make the window smaller. Boxes that don't fit should scroll when you turn the mouse wheel over them.
+- On Home, press Start the mix in Now playing. It should show the song, the next one, the volume and Stop the mix.
 
 ## [0.1.3] - 2026-12-29
 

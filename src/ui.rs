@@ -300,6 +300,7 @@ impl App {
     }
 
     fn song(&mut self, ui: &mut Ui, cfg: &mut Config, music: &MusicState) {
+        let gap = if is_compact(ui) { 2.0 } else { 8.0 };
         let Some(track) = &music.track else {
             ui.label(RichText::new("Nothing playing").size(20.0));
             ui.add_space(4.0);
@@ -310,15 +311,16 @@ impl App {
                     Follow::Only { name, .. } => name.clone(),
                 };
                 ui.label(RichText::new(format!("Play a song in {from} on this PC and its colours appear here. Until then the lights hold your Colour setting.")).color(MUTED));
-                ui.add_space(8.0);
+                ui.add_space(gap);
                 follow_picker(ui, cfg, music, 200.0);
                 if cfg!(windows) && !matches!(cfg.follow, Follow::Only { .. }) {
-                    ui.add_space(8.0);
+                    ui.add_space(gap);
                     ui.horizontal(|ui| {
                         if ui.button("Open Spotify").clicked() && !songlight::music::open_spotify("spotify:") {
                             ui.ctx().open_url(OpenUrl::new_tab("https://open.spotify.com/"));
                         }
-                        if ui.button("Mix my own music").clicked() {
+                        // Home has its own button for this.
+                        if !is_compact(ui) && ui.button("Mix my own music").clicked() {
                             self.page = Page::Dj;
                         }
                     });
@@ -329,7 +331,7 @@ impl App {
             return;
         };
         ui.horizontal_top(|ui| {
-            let size = vec2(104.0, 104.0);
+            let size = Vec2::splat(if is_compact(ui) { 84.0 } else { 104.0 });
             if self.cover.as_ref().map(|c| c.0) != Some(track.cover_id) {
                 self.cover = track.cover.as_ref().map(|img| {
                     let px = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
@@ -351,14 +353,22 @@ impl App {
                 ui.add(Label::new(RichText::new(&track.artist).color(MUTED)).truncate());
                 let from = if track.playing { track.player.clone() } else { format!("{}, paused", track.player) };
                 ui.add(Label::new(RichText::new(from).size(13.0).color(MUTED)).truncate());
-                ui.add_space(8.0);
-                self.player_buttons(ui, track.playing);
+                ui.add_space(gap);
                 let key = track.key();
                 let mut colours = cfg.songs.get(&key).unwrap_or(&track.palette).clone();
                 let shown = colours.clone();
                 let mut remove = None;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size = vec2(34.0, 34.0);
+                // On Home, the buttons and colours share a line.
+                let small = is_compact(ui);
+                if !small {
+                    self.player_buttons(ui, track.playing);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if small {
+                        self.player_buttons(ui, track.playing);
+                    }
+                    let size = Vec2::splat(button_height(ui));
+                    ui.spacing_mut().interact_size = size;
                     let many = colours.len() > 1;
                     for (i, c) in colours.iter_mut().enumerate() {
                         let r = ui.color_edit_button_srgb(c).on_hover_text(if many { "Click to change, right-click to remove" } else { "Click to change" });
@@ -366,7 +376,7 @@ impl App {
                             remove = Some(i);
                         }
                     }
-                    if colours.len() < 6 && ui.add(Button::new("+").min_size(vec2(34.0, 34.0))).on_hover_text("Add a colour").clicked() {
+                    if colours.len() < 6 && ui.add(Button::new("+").min_size(size)).on_hover_text("Add a colour").clicked() {
                         colours.push([255, 255, 255]);
                     }
                 });
@@ -376,12 +386,12 @@ impl App {
                 if colours != shown {
                     cfg.songs.insert(key.clone(), colours);
                 }
-                ui.add_space(8.0);
+                ui.add_space(gap);
                 if cfg.songs.contains_key(&key) {
                     if ui.button("Use the cover's colours").on_hover_text("Forget your own colours for this song").clicked() {
                         cfg.songs.remove(&key);
                     }
-                } else {
+                } else if !small {
                     ui.label(RichText::new("Change a colour to keep it for this song").color(MUTED));
                 }
             });
@@ -395,9 +405,9 @@ impl App {
         if !dj && lock(&self.shared.remote).has_song() {
             return;
         }
-        ui.horizontal(|ui| {
+        let buttons = |ui: &mut Ui| {
             let mut button = |text: &str, c: Control| {
-                if ui.add(Button::new(text).min_size(vec2(64.0, 34.0))).clicked() {
+                if ui.add(Button::new(text).min_size(vec2(if is_compact(ui) { 48.0 } else { 64.0 }, button_height(ui)))).clicked() {
                     self.shared.control(c);
                 }
             };
@@ -406,8 +416,13 @@ impl App {
             }
             button(if playing { "Pause" } else { "Play" }, Control::PlayPause);
             button("Next", Control::Next);
-        });
-        ui.add_space(8.0);
+        };
+        if is_compact(ui) {
+            buttons(ui);
+        } else {
+            ui.horizontal(buttons);
+            ui.add_space(8.0);
+        }
     }
 
     fn colour_controls(&mut self, ui: &mut Ui, cfg: &mut Config) {
@@ -1020,10 +1035,19 @@ fn heading(ui: &mut Ui, title: &str, about: &str) {
     ui.add_space(14.0);
 }
 
+/// How tall buttons are here. They're shorter on Home.
+fn button_height(ui: &Ui) -> f32 {
+    ui.spacing().interact_size.y + 2.0
+}
+
+fn is_compact(ui: &Ui) -> bool {
+    button_height(ui) < 30.0
+}
+
 fn choice(ui: &mut Ui, on: bool, text: &str) -> Response {
     let b = Button::new(RichText::new(text).color(if on { ROOM } else { TEXT }))
         .fill(if on { TEXT } else { CONTROL })
-        .min_size(vec2(64.0, 34.0));
+        .min_size(vec2(if is_compact(ui) { 48.0 } else { 64.0 }, button_height(ui)));
     let r = ui.add(b);
     r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
     r
@@ -1072,7 +1096,6 @@ fn sound_meter(ui: &mut Ui, audio: &AudioState) {
 fn effect_choices(ui: &mut Ui, cfg: &mut Config, live: &Live, audio: &AudioState) {
     if cfg.mode == Mode::Auto {
         effects(ui, cfg, live);
-        ui.add_space(8.0);
         sound_meter(ui, audio);
         return;
     }
@@ -1090,7 +1113,7 @@ fn show_choices(ui: &mut Ui, cfg: &mut Config) {
     let on = cfg.mode == Mode::Show;
     for g in shows::Group::ALL {
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(72.0, 34.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.allocate_ui_with_layout(vec2(72.0, button_height(ui)), Layout::left_to_right(Align::Center), |ui| {
                 ui.set_min_width(72.0);
                 ui.label(RichText::new(g.label()).color(MUTED));
             });
@@ -1150,9 +1173,10 @@ fn slider(ui: &mut Ui, name: &str, v: &mut f32) {
 fn swatches(ui: &mut Ui, current: Option<Rgb>) -> Option<Rgb> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        let (size, gap) = if is_compact(ui) { (32.0, 6.0) } else { (44.0, 8.0) };
+        ui.spacing_mut().item_spacing = Vec2::splat(gap);
         for (name, c) in SWATCHES {
-            let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
             ui.painter().rect_filled(r, 6.0, Color32::from_rgb(c[0], c[1], c[2]));
             if current == Some(*c) || resp.has_focus() {
                 ui.painter().rect_stroke(r.expand(2.0), 8.0, Stroke::new(2.0, TEXT), StrokeKind::Outside);

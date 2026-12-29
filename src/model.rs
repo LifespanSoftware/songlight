@@ -233,11 +233,17 @@ impl Part {
     pub fn usual_sizes() -> BTreeMap<Part, Size> {
         [(Part::Music, Size::Half), (Part::Effects, Size::Half)].into()
     }
-    /// Effects has the brightness slider in it, so it doesn't need a part of its own as well.
-    pub fn tidy(parts: &mut Vec<Part>) {
-        if parts.contains(&Part::Effects) {
-            parts.retain(|p| *p != Part::Brightness);
+    /// The part that already has this one in it, so the page doesn't need both.
+    pub fn inside(self) -> Option<Part> {
+        match self {
+            Part::Brightness => Some(Part::Effects),
+            Part::Dj => Some(Part::Music),
+            _ => None,
         }
+    }
+    pub fn tidy(parts: &mut Vec<Part>) {
+        let all = parts.clone();
+        parts.retain(|p| p.inside().is_none_or(|q| !all.contains(&q)));
     }
     pub fn label(self) -> &'static str {
         ["Your lights", "Now playing", "Brightness", "Effects", "Light shows", "Colours", "DJ", "DJ tags", "Jellyfin"][self as usize]
@@ -245,7 +251,7 @@ impl Part {
     pub fn about(self) -> &'static str {
         [
             "A picture of what each light is doing",
-            "The song, its colours, and play and skip",
+            "The song and its colours, play and skip, and your own mix",
             "How bright every light is",
             "Smart, Flow, Wave and the rest, and how bright the lights are",
             "Disco, Ocean, Fireworks and the rest",
@@ -412,6 +418,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Config>("{}").unwrap().home, Part::usual());
         let home = |s: &str| serde_json::from_str::<Config>(s).unwrap().home;
         assert_eq!(home(r#"{"home":["Stage","Brightness","Effects","Colours"]}"#), [Part::Stage, Part::Effects, Part::Colours]);
+        assert_eq!(home(r#"{"home":["Dj","Stage","Music"]}"#), [Part::Stage, Part::Music]);
         assert_eq!(home(r#"{"home":["Brightness","Stage"]}"#), [Part::Brightness, Part::Stage]);
         assert_eq!(serde_json::from_str::<Config>(r#"{"home":[]}"#).unwrap().home, []);
         // Pages arranged before there were sizes look the same as they did.
