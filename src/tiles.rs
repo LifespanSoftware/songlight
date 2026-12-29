@@ -26,7 +26,7 @@ impl Size {
 }
 
 /// Space between parts.
-pub const GAP: f32 = 12.0;
+pub const GAP: f32 = 8.0;
 
 /// The narrowest a part can be and still work.
 fn narrowest(part: Part) -> f32 {
@@ -52,6 +52,27 @@ pub fn rows(parts: &[(Part, Size)], width: f32) -> Vec<Vec<(usize, f32, f32)>> {
     rows
 }
 
+/// The shortest a row is made before the page scrolls instead.
+const SHORTEST: f32 = 104.0;
+
+/// Makes rows fit in `tall` by shortening the tallest first. What no longer fits in a
+/// part scrolls inside it. Any height left over goes to the row at `spare`.
+pub fn fit(heights: &mut [f32], tall: f32, spare: Option<usize>) {
+    let tall = tall - GAP * heights.len().saturating_sub(1) as f32;
+    let (mut low, mut high) = (SHORTEST, heights.iter().copied().fold(SHORTEST, f32::max));
+    let total = |most: f32| heights.iter().map(|h| h.min(most)).sum::<f32>();
+    if total(high) > tall {
+        for _ in 0..20 {
+            let most = (low + high) / 2.0;
+            if total(most) > tall { high = most } else { low = most }
+        }
+        heights.iter_mut().for_each(|h| *h = h.min(low));
+    }
+    if let Some(i) = spare {
+        heights[i] += (tall - heights.iter().sum::<f32>()).max(0.0);
+    }
+}
+
 /// Where in the list something dropped at `x`, `y` belongs. Each row is its bottom edge,
 /// then the place in the list and the middle of every part in it.
 pub fn drop_place(rows: &[(f32, Vec<(usize, f32)>)], x: f32, y: f32) -> usize {
@@ -68,6 +89,23 @@ pub fn shift<T>(list: &mut Vec<T>, from: usize, to: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heights_fit_the_window() {
+        let fitted = |h: &[f32], tall, spare| {
+            let mut h = h.to_vec();
+            fit(&mut h, tall, spare);
+            h.iter().map(|h| h.round()).collect::<Vec<_>>()
+        };
+        // Room to spare goes to the lights.
+        assert_eq!(fitted(&[110.0, 200.0], 608.0, Some(0)), [400.0, 200.0]);
+        assert_eq!(fitted(&[110.0, 200.0], 608.0, None), [110.0, 200.0]);
+        // The tallest gives way first, and short ones keep their height.
+        assert_eq!(fitted(&[110.0, 500.0, 60.0], 486.0, Some(0)), [110.0, 300.0, 60.0]);
+        // Never too short to use, even when that means scrolling the page.
+        assert_eq!(fitted(&[300.0, 300.0, 300.0], 200.0, None), [104.0, 104.0, 104.0]);
+        assert!(fitted(&[], 200.0, None).is_empty());
+    }
 
     #[test]
     fn rows_fill_the_width_and_never_overrun() {

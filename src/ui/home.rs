@@ -6,22 +6,36 @@ use songlight::tiles::{self, Size, GAP};
 /// Height of a part while the page is being arranged.
 const CARD: f32 = 128.0;
 
+/// Space above and below what is in a part.
+const EDGE: f32 = 8.0;
+
+/// Smaller writing and buttons, so more fits on the page.
+fn compact(ui: &mut Ui) {
+    let s = ui.style_mut();
+    for (t, size) in [(TextStyle::Body, 14.0), (TextStyle::Button, 14.0)] {
+        s.text_styles.insert(t, FontId::proportional(size));
+    }
+    s.spacing.item_spacing = vec2(6.0, 5.0);
+    s.spacing.button_padding = vec2(10.0, 4.0);
+    s.spacing.interact_size.y = 26.0;
+}
+
 impl App {
     pub fn home_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
         let tall = ui.available_height();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            Frame::new().inner_margin(Margin::symmetric(24, 16)).show(ui, |ui| {
+            Frame::new().inner_margin(Margin::symmetric(if self.arranging { 24 } else { 16 }, 10)).show(ui, |ui| {
                 let top = ui.cursor().top();
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Home").size(22.0));
+                    ui.label(RichText::new("Home").size(20.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let text = if self.arranging { "Done" } else { "Customise" };
-                        if ui.add(Button::new(text).min_size(vec2(90.0, 34.0))).on_hover_text("Choose what this page shows, and where").clicked() {
+                        if ui.add(Button::new(text).min_size(vec2(90.0, 30.0))).on_hover_text("Choose what this page shows, and where").clicked() {
                             self.arranging = !self.arranging;
                         }
                     });
                 });
-                ui.add_space(8.0);
+                ui.add_space(2.0);
                 if self.arranging {
                     arrange(ui, cfg);
                     return;
@@ -29,22 +43,24 @@ impl App {
                 if cfg.home.is_empty() {
                     ui.label(RichText::new("This page is empty. Press Customise to add parts.").color(MUTED));
                 }
-                let left = tall - (ui.cursor().top() - top) - 32.0;
+                let left = tall - (ui.cursor().top() - top) - 20.0;
                 self.tiles(ui, cfg, live, music, audio, left);
             });
         });
     }
 
-    /// Draws every part. The lights take whatever height the others leave, so the page fills the window.
+    /// Draws every part. The lights take whatever height the others leave, so the page fills
+    /// the window. When there is too much for it, the tallest parts scroll.
     fn tiles(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState, tall: f32) {
         let parts = sized(cfg);
         let rows = tiles::rows(&parts, ui.available_width());
         // Heights come from the last time each was drawn.
         let mut heights: Vec<f32> = rows.iter().map(|r| r.iter().map(|t| self.heights.get(&parts[t.0].0).copied().unwrap_or(60.0)).fold(0.0, f32::max)).collect();
-        if let Some(i) = rows.iter().position(|r| r.iter().any(|t| parts[t.0].0 == Part::Stage)) {
-            let others: f32 = heights.iter().sum::<f32>() - heights[i] + GAP * (rows.len() - 1) as f32;
-            heights[i] = heights[i].max(tall - others).max(130.0);
+        let lights = rows.iter().position(|r| r.iter().any(|t| parts[t.0].0 == Part::Stage));
+        if let Some(i) = lights {
+            heights[i] = heights[i].max(120.0);
         }
+        tiles::fit(&mut heights, tall, lights);
         ui.spacing_mut().item_spacing.y = 0.0;
         for (r, row) in rows.iter().enumerate() {
             if r > 0 {
@@ -60,11 +76,11 @@ impl App {
                     continue;
                 }
                 ui.painter().rect_filled(rect, 8.0, PANEL);
-                let inside = UiBuilder::new().id_salt(part.label()).max_rect(rect.shrink2(vec2(18.0, 14.0))).layout(Layout::top_down(Align::Min));
+                let inside = UiBuilder::new().id_salt(part.label()).max_rect(rect.shrink2(vec2(12.0, EDGE))).layout(Layout::top_down(Align::Min));
                 let mut ui = ui.new_child(inside);
-                ui.spacing_mut().item_spacing.y = 8.0;
-                self.part(&mut ui, part, cfg, live, music, audio);
-                let height = ui.min_rect().height() + 28.0;
+                compact(&mut ui);
+                let shown = ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| self.part(ui, part, cfg, live, music, audio));
+                let height = shown.content_size.y.ceil() + EDGE * 2.0;
                 if self.heights.insert(part, height).is_none_or(|was| (was - height).abs() > 0.5) {
                     ui.ctx().request_repaint();
                 }
@@ -75,21 +91,31 @@ impl App {
     fn part(&mut self, ui: &mut Ui, part: Part, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
         match part {
             Part::Stage => {}
-            Part::Music => self.song(ui, cfg, music),
+            Part::Music => {
+                self.song(ui, cfg, music);
+                self.dj_strip(ui, cfg, music.track.is_some());
+            }
             Part::Brightness => slider(ui, "Brightness", &mut cfg.brightness),
             Part::Effects => {
-                ui.label(RichText::new("Automatic effects").color(MUTED));
-                ui.add_space(4.0);
+                let title = RichText::new("Automatic effects").color(MUTED);
+                if ui.available_width() > 460.0 {
+                    ui.horizontal(|ui| {
+                        ui.label(title);
+                        ui.add_space(20.0);
+                        slider(ui, "Brightness", &mut cfg.brightness);
+                    });
+                } else {
+                    ui.label(title);
+                    slider(ui, "Brightness", &mut cfg.brightness);
+                }
                 effect_choices(ui, cfg, live, audio);
             }
             Part::Shows => {
                 ui.label(RichText::new("Light shows").color(MUTED));
-                ui.add_space(4.0);
                 show_choices(ui, cfg);
             }
             Part::Colours => {
                 ui.label(RichText::new("One colour").color(MUTED));
-                ui.add_space(4.0);
                 let on = (cfg.mode == Mode::Colour).then(|| cfg.lights.first().map(|l| l.colour)).flatten();
                 if let Some(c) = swatches(ui, on) {
                     cfg.mode = Mode::Colour;
@@ -101,7 +127,6 @@ impl App {
             }
             Part::Jellyfin => {
                 ui.label(RichText::new("Jellyfin").color(MUTED));
-                ui.add_space(4.0);
                 if cfg.dj.jellyfin.connected() {
                     self.jellyfin_remote(ui, cfg);
                 } else if ui.button("Connect to Jellyfin").clicked() {
@@ -110,7 +135,6 @@ impl App {
             }
             Part::Dj => {
                 ui.label(RichText::new("DJ").color(MUTED));
-                ui.add_space(4.0);
                 if cfg.dj.source().is_empty() {
                     if ui.button("Choose your music").clicked() {
                         self.page = Page::Dj;
@@ -141,7 +165,8 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
             let (part, size) = parts[i];
             let rect = Rect::from_min_size(pos2(space.left() + x, space.top()), vec2(w, CARD));
             let grab = ui.interact(rect, ui.scope_id().with(("home part", part.label())), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
-            if grab.dragged() || grab.drag_stopped() {
+            // Pressing a button on the card picks the card up too, so wait until it really moves.
+            if (grab.dragged() && ui.input(|i| i.pointer.is_decidedly_dragging())) || grab.drag_stopped() {
                 (held, let_go) = (Some(i), grab.drag_stopped());
             }
             ui.painter().rect(rect, 8.0, PANEL, Stroke::new(1.0, if grab.hovered() { MUTED } else { LINE }), StrokeKind::Inside);
@@ -181,7 +206,10 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
         let to = tiles::drop_place(&places, at.x, at.y);
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if let_go {
-            step = Some((from, to));
+            // A button pressed on the card counts, not the drop that comes with it.
+            if step.is_none() && remove.is_none() {
+                step = Some((from, to));
+            }
         } else {
             // A line where it would go: after the last part of a row, or before any other.
             let row_end = places.iter().filter_map(|p| p.1.last()).any(|l| l.0 + 1 == to) && rects[to - 1].y_range().expand(GAP).contains(at.y);
@@ -208,7 +236,7 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
         cfg.home.remove(i);
     }
 
-    let others: Vec<Part> = Part::ALL.into_iter().filter(|p| !cfg.home.contains(p)).collect();
+    let others: Vec<Part> = Part::ALL.into_iter().filter(|p| !cfg.home.contains(p) && p.inside().is_none_or(|q| !cfg.home.contains(&q))).collect();
     if !others.is_empty() {
         ui.add_space(8.0);
         ui.label(RichText::new("Add more").color(MUTED));
@@ -216,6 +244,7 @@ fn arrange(ui: &mut Ui, cfg: &mut Config) {
             for part in others {
                 if ui.add(Button::new(part.label()).min_size(vec2(90.0, 38.0))).on_hover_text(part.about()).clicked() {
                     cfg.home.push(part);
+                    Part::tidy(&mut cfg.home);
                 }
             }
         });

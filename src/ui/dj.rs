@@ -197,22 +197,23 @@ impl App {
             (d.progress(), d.finding)
         };
         let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
+        let high = if is_compact(ui) { 28.0 } else { 38.0 };
         let wide = ui.available_width() > 660.0;
 
         ui.horizontal(|ui| {
             if v.on {
-                if ui.add_enabled(v.playing, Button::new(if v.paused { "Play" } else { "Pause" }).min_size(vec2(80.0, 38.0))).clicked() {
+                if ui.add_enabled(v.playing, Button::new(if v.paused { "Play" } else { "Pause" }).min_size(vec2(80.0, high))).clicked() {
                     ask(Ask::Pause);
                 }
-                let skip = ui.add_enabled(v.playing, Button::new("Next song").min_size(vec2(100.0, 38.0)));
+                let skip = ui.add_enabled(v.playing, Button::new("Next song").min_size(vec2(100.0, high)));
                 if skip.on_hover_text("Blend into the next song now").clicked() {
                     ask(Ask::Skip);
                 }
-                if ui.add(Button::new("Stop").min_size(vec2(80.0, 38.0))).clicked() {
+                if ui.add(Button::new("Stop").min_size(vec2(80.0, high))).clicked() {
                     ask(Ask::Stop);
                 }
             } else {
-                let b = Button::new(RichText::new("Start the mix").color(ROOM)).fill(TEXT).min_size(vec2(130.0, 38.0));
+                let b = Button::new(RichText::new("Start the mix").color(ROOM)).fill(TEXT).min_size(vec2(130.0, high));
                 if ui.add_enabled(v.can_start, b).clicked() {
                     if cfg.mode == Mode::Colour {
                         cfg.mode = Mode::Auto;
@@ -241,8 +242,52 @@ impl App {
             done.set_width(r.width() * heard as f32 / all.max(1) as f32);
             ui.painter().rect_filled(done, 2.0, TEXT);
         }
-        ui.add_space(12.0);
+        ui.add_space(if is_compact(ui) { 4.0 } else { 12.0 });
         self.now_and_next(ui, &v.doing);
+    }
+
+    /// The mix, in the same part of Home as the song, which has Pause and Next already.
+    pub fn dj_strip(&mut self, ui: &mut Ui, cfg: &mut Config, playing: bool) {
+        if cfg.dj.source().is_empty() {
+            if !playing && ui.button("Mix my own music").clicked() {
+                self.page = Page::Dj;
+            }
+            return;
+        }
+        let v = self.shared.dj_view(&cfg.dj);
+        let next = {
+            let d = lock(&self.shared.dj);
+            d.next.filter(|n| Some(*n) != d.now).and_then(|i| d.songs.get(i)).map(|s| if s.artist.is_empty() { s.title.clone() } else { format!("{}, {}", s.title, s.artist) })
+        };
+        let ask = |a: Ask| lock(&self.shared.dj).asks.push(a);
+        ui.horizontal(|ui| {
+            if v.on {
+                if ui.button("Stop the mix").clicked() {
+                    ask(Ask::Stop);
+                }
+                slider(ui, "Mix volume", &mut cfg.dj.volume);
+            } else {
+                let start = ui.add_enabled(v.can_start, Button::new("Start the mix")).on_hover_text("Plays your own music, blended like a DJ");
+                if start.clicked() {
+                    if cfg.mode == Mode::Colour {
+                        cfg.mode = Mode::Auto;
+                    }
+                    ask(Ask::Start);
+                }
+                if ui.button("Choose music").clicked() {
+                    self.page = Page::Dj;
+                }
+            }
+        });
+        let (text, colour) = match next {
+            _ if v.warn => (v.about, WARN),
+            Some(n) if v.on => (format!("Next: {n}"), MUTED),
+            _ if v.on => (v.doing, MUTED),
+            _ => (v.about, MUTED),
+        };
+        if !text.is_empty() {
+            ui.add(Label::new(RichText::new(text).color(colour)).truncate());
+        }
     }
 
     fn now_and_next(&self, ui: &mut Ui, doing: &str) {
@@ -296,7 +341,7 @@ impl App {
                 let c = t.colour(&id);
                 let [r, g, b] = c.map(|k| (k as f32 * 0.32) as u8);
                 let (fill, line) = (Color32::from_rgb(r, g, b), Color32::from_rgb(c[0], c[1], c[2]));
-                let b = Button::new(RichText::new(&text).color(if on { ROOM } else { TEXT })).fill(if on { line } else { fill }).stroke(Stroke::new(1.5, line)).min_size(vec2(110.0, 46.0));
+                let b = Button::new(RichText::new(&text).color(if on { ROOM } else { TEXT })).fill(if on { line } else { fill }).stroke(Stroke::new(1.5, line)).min_size(if is_compact(ui) { vec2(80.0, 32.0) } else { vec2(110.0, 46.0) });
                 let r = ui.add_enabled(ready, b);
                 r.widget_info(|| WidgetInfo::selected(egui::Role::Button, ready, on, name));
                 if (if text == name { r } else { r.on_hover_text(name) }).clicked() {

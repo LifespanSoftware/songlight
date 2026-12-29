@@ -72,7 +72,7 @@ impl App {
         // In a narrow part of Home, the buttons go underneath a smaller picture.
         let wide = ui.available_width() > 420.0;
         ui.horizontal_top(|ui| {
-            let r = ui.allocate_exact_size(Vec2::splat(if wide { 104.0 } else { 60.0 }), Sense::hover()).0;
+            let r = ui.allocate_exact_size(Vec2::splat(if wide && !is_compact(ui) { 104.0 } else { 60.0 }), Sense::hover()).0;
             let art = p.now.as_ref().and_then(|n| n.art.clone());
             let cover = cover.filter(|c| Some(&c.0) == art.as_ref());
             if self.jelly.cover.as_ref().map(|c| &c.0) != cover.as_ref().map(|c| &c.0) {
@@ -104,7 +104,7 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             for (text, what) in [("Back", Do::Previous), (if n.paused { "Play" } else { "Pause" }, Do::PlayPause), ("Next", Do::Next), ("Stop", Do::Stop)] {
-                if ui.add(Button::new(text).min_size(vec2(64.0, 34.0))).clicked() {
+                if ui.add(Button::new(text).min_size(vec2(if is_compact(ui) { 48.0 } else { 64.0 }, button_height(ui)))).clicked() {
                     tell(what);
                 }
             }
