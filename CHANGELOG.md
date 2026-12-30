@@ -23,12 +23,14 @@ the next day's if that one is already out.
 - A Play next button beside every song in your mix on DJ, for your own files too.
 - Make your own light shows. On Show, press Make your own, then choose a name, how it moves, its colours and its speed. Several movements on the beat can take turns, and your shows are listed first on Show, on Home and in the Android app.
 - Lights can have different colours in a show you make. Give each light one colour to keep, or several to go through.
+- A guide with pictures of every part of SongLight, on GitHub.
 
 ### Try it
 
 - On DJ, choose Jellyfin server and open an album. Press Mix this: it should start playing in SongLight with Jellyfin closed. While it plays, search for a song and press Play next: it should show as Next, and the music shouldn't stop.
 - On Show, press Light shows, pick one, then press Make your own. Give it a name, press Different for each light and choose a colour for each. The lights should change as you do it. Press Done: the show should be under Yours, and still there after you close and reopen SongLight.
 - In the Android app, press Light shows. The show you made should be under Yours, and pressing it should start it.
+- On GitHub, open the guide from the top of the README. Each part should have pictures that match what the app shows.
 
 ## [0.1.4] - 2026-12-30
 

@@ -2,11 +2,14 @@
 
 DMX colour control for Windows, Raspberry Pi and Proxmox that follows the music playing in Spotify and other apps.
 
-![SongLight in automatic mode](docs/screenshot.png)
+![SongLight's Home page, with five lights following a song](docs/images/home.webp)
+
+**[Read the guide](docs/GUIDE.md)** · [Download](https://github.com/LifespanSoftware/songlight/releases/latest) · [What's new](CHANGELOG.md)
 
 - **Automatic mode** takes colours from each song's cover and moves the lights to the beat. Smart picks from ten effects to suit each part of the song. No sign-in or key is needed.
 - **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
 - **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music. Or make your own, with different colours for each light.
+- **DJ** mixes your own music files, or your Jellyfin library, into one long set with the lights in step.
 - **Colour mode** sets all the lights, or one at a time.
 - **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
 - **No PC needed**: a [SongLight Box](docs/BOX.md) runs the lights from a Raspberry Pi or a Proxmox container, worked from your phone or your PC over Wi-Fi.
@@ -21,39 +24,35 @@ The app isn't code-signed yet, so Chrome or Windows may warn about it or block t
 
 SongLight is new. If your adapter or lights don't behave, please [open an issue](https://github.com/LifespanSoftware/songlight/issues).
 
-## Home and Settings
+## What it looks like
 
-SongLight opens on **Home**. Press **Customise** to choose what it shows and in what order. Your lights and how they connect are in **Settings**, which you can lock with a PIN or Windows Hello. The lock is there to prevent accidents: anyone signed in to the PC could still delete SongLight's settings file.
+| Light shows | Make your own |
+| --- | --- |
+| ![The Disco light show](docs/images/light-shows.webp) | ![Making a light show](docs/images/make-your-own.webp) |
 
-## Jellyfin
+| DJ | Android app |
+| --- | --- |
+| ![A mix playing on DJ](docs/images/dj.webp) | <img src="docs/images/android-automatic.webp" alt="The Android app following a song" width="260"> |
 
-On **Jellyfin**, connect to your own server with a short code, then control any Jellyfin player signed in as you: a browser, a TV or a phone. To play the music in SongLight itself, use **DJ** instead. Find music and play it, pause, skip, move through the song and change the volume. You can add the controls to **Home** too. The lights follow music that plays through this PC, so they won't hear a TV or phone elsewhere.
+## The guide
 
-## Second screen
+The [guide](docs/GUIDE.md) shows each part with pictures:
 
-Plug a TV or projector into the PC and SongLight can loop a GIF, video or picture on it. Each DJ tag can show its own while it plays. Set it up in **Settings**, under **Second screen**. A video's own sound isn't played.
+- [Getting started](docs/GUIDE.md#getting-started)
+- [Lights that follow your music](docs/GUIDE.md#lights-that-follow-your-music)
+- [Light shows and colours](docs/GUIDE.md#light-shows-and-colours)
+- [DJ](docs/GUIDE.md#dj), with your own files, Jellyfin or a Spotify playlist
+- [Your phone](docs/GUIDE.md#your-phone)
+- [Settings](docs/GUIDE.md#settings), including a second screen and a lock
+- [SongLight Box](docs/BOX.md), to run the lights without a PC
 
-## DJ
+## Privacy and security
 
-On **DJ**, choose a folder of music files (MP3, FLAC, WAV, M4A, AAC or OGG) and press **Start the mix**. SongLight listens to each song once to learn its speed, key and shape, then plays them as one long set with the beats matched and the lights in step. Your files are only read, and nothing about them leaves the PC.
-
-Music on your own [Jellyfin](https://jellyfin.org) server works too. Type its address, approve the code in Jellyfin's Quick Connect, then look through your albums, playlists, artists, genres and favourites, or search, without leaving SongLight. Mix a whole one, add it to what's in the mix already, or play a single song now or next. The music keeps playing while you change it. SongLight takes up to 200 songs at a time from your whole library, a genre or your favourites. SongLight never sees your password. Over the internet it only connects with https.
-
-In **Settings**, under **DJ tags**, add sentences and sound files. Each gets its own button on Show, on DJ and in the Android app, and plays over music from any player except Spotify, whose rules don't allow it. Sentences use one of Windows' voices, which work without the internet. Tags can also play by themselves as songs change.
-
-DJ can also fill a private Spotify playlist. Spotify plays it, because its rules don't let other apps mix its music. You need Premium and your own free client ID from [Spotify's developer page](https://developer.spotify.com/dashboard); the page walks you through it. You sign in through your browser, SongLight may only change playlists, and it forgets the sign-in when it closes.
-
-## Phone app
-
-1. In SongLight on the PC, open **Phone** and turn on **Let paired phones control the lights**. If Windows asks about network access, allow private networks.
-2. On an Android phone (8 or later), point the camera at the code on the PC's Phone page, or download `SongLight-Android.apk` from the [newest release](https://github.com/LifespanSoftware/songlight/releases/latest). Open the file. Android asks you to allow installs from your browser first.
-3. With the phone on the same Wi-Fi, choose the PC and type the six-digit code it shows.
-
-The app also starts, skips and stops the DJ, and works Spotify and other players on the PC. If your speakers play late, as Bluetooth ones do, move **Lights wait** until the lights match the beat.
-
-To follow the phone's music, turn on **Lights follow what this phone plays**. Android needs notification access for that, because it is the only way an app can see the current song. SongLight never reads notifications. The beat comes from the phone's microphone: the phone works out how loud the sound is and sends only that.
-
-Pairing uses SPAKE2, so nobody listening on the network can work out the code, and five wrong tries cancel it. Everything after that is encrypted with AES-256-GCM. The PC only answers devices on private networks, only while the switch is on, and you can remove a phone at any time.
+- Nothing SongLight hears is recorded or sent anywhere. It works out the beat from the sound on the PC and forgets it.
+- Your music files are only read, and nothing about them leaves the PC.
+- With Jellyfin, you approve a code, so SongLight never sees your password. Over the internet it only connects with https.
+- With Spotify, you sign in through your browser. SongLight may only change playlists, and forgets the sign-in when it closes.
+- Phones pair using SPAKE2, so nobody listening on the network can work out the code, and five wrong tries cancel it. Everything after that is encrypted with AES-256-GCM. The PC only answers devices on private networks, only while the switch is on, and you can remove a phone at any time.
 
 ## SongLight Box
 
