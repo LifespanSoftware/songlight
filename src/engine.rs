@@ -135,9 +135,8 @@ impl Engine {
             (Mode::Auto, Some(t)) => self.auto(dt, cfg, t, audio, new_beat),
             (Mode::Show, _) => {
                 self.active = None;
-                let show = shows::find(&cfg.show).unwrap_or(&shows::SHOWS[0]);
                 let beat = (audio.working && self.since_beat < 2.5).then_some(new_beat);
-                self.show.play(show, dt, n, cfg.speed, cfg.beat_strength, beat, audio.drops)
+                self.show.play(&cfg.now_showing(), dt, n, cfg.pace(), cfg.beat_strength, beat, audio.drops)
             }
             _ => {
                 self.active = None;

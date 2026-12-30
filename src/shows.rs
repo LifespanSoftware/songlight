@@ -1,7 +1,8 @@
 //! Ready-made light shows, with their own colours and movement. They run with or
-//! without music.
+//! without music. The ones people make themselves play here too.
 use crate::engine::{sample, Look};
 use crate::model::Rgb;
+use std::borrow::Cow;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -9,21 +10,25 @@ pub enum Group {
     Party,
     Calm,
     Seasonal,
+    /// Made by the person using the app.
+    Yours,
 }
 
 impl Group {
+    /// The ready-made ones.
     pub const ALL: [Group; 3] = [Group::Party, Group::Calm, Group::Seasonal];
     pub fn label(self) -> &'static str {
         match self {
             Group::Party => "Party",
             Group::Calm => "Calm",
             Group::Seasonal => "Seasonal",
+            Group::Yours => "Yours",
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Motion {
+pub(crate) enum Motion {
     // These move on the beat, or at a steady pace when there isn't one.
     /// Every light has its own colour, and the colours move along.
     Step,
@@ -45,6 +50,8 @@ enum Motion {
     /// All lights together, in a new colour each time. Marks a drop.
     Hit,
     // These take their own time.
+    /// Nothing moves.
+    Still,
     /// Colours cross the lights, each taking this many seconds.
     Drift(f32),
     /// Drift, with brightness rolling along too.
@@ -61,32 +68,34 @@ enum Motion {
 }
 
 impl Motion {
-    fn on_the_beat(self) -> bool {
+    pub(crate) fn on_the_beat(self) -> bool {
         use Motion::*;
         matches!(self, Step | Pulse | Chase | Split | Bounce | Fill | Burst | Sides | Mirror | Hit)
     }
 }
 
-#[derive(PartialEq, Debug)]
-pub struct Show {
+#[derive(Clone, PartialEq, Debug)]
+pub struct Show<'a> {
     /// Kept in settings, so never change one.
-    pub id: &'static str,
-    pub name: &'static str,
-    pub hint: &'static str,
+    pub id: &'a str,
+    pub name: &'a str,
+    pub hint: &'a str,
     pub group: Group,
-    pub colours: &'static [Rgb],
+    pub colours: &'a [Rgb],
     /// Taken in turn, a few bars each.
-    motions: &'static [Motion],
+    pub(crate) motions: Cow<'a, [Motion]>,
+    /// Colours for one light each. A light without any uses the show's.
+    pub(crate) lights: &'a [Vec<Rgb>],
 }
 
-impl Show {
+impl Show<'_> {
     pub fn follows_beat(&self) -> bool {
         self.motions[0].on_the_beat()
     }
 }
 
-const fn show(id: &'static str, name: &'static str, group: Group, motions: &'static [Motion], colours: &'static [Rgb], hint: &'static str) -> Show {
-    Show { id, name, hint, group, colours, motions }
+const fn show(id: &'static str, name: &'static str, group: Group, motions: &'static [Motion], colours: &'static [Rgb], hint: &'static str) -> Show<'static> {
+    Show { id, name, hint, group, colours, motions: Cow::Borrowed(motions), lights: &[] }
 }
 
 use Group::*;
@@ -97,7 +106,7 @@ const SCENE: u64 = 32;
 const LIFT: u64 = 8;
 
 #[rustfmt::skip]
-pub const SHOWS: &[Show] = &[
+pub const SHOWS: &[Show<'static>] = &[
     show("disco", "Disco", Party, &[Step, Sides, Chase, Split], &[[255, 0, 0], [255, 200, 0], [0, 255, 0], [0, 200, 255], [40, 0, 255], [255, 0, 200]],
         "Every light a different colour, moving and swapping sides on the beat"),
     show("club", "Club", Party, &[Chase, Split, Mirror, Step], &[[255, 0, 180], [0, 60, 255], [0, 230, 255], [130, 0, 255]],
@@ -156,7 +165,7 @@ pub const SHOWS: &[Show] = &[
         "Bright greens, golds and purples on parade"),
 ];
 
-pub fn find(id: &str) -> Option<&'static Show> {
+pub fn find(id: &str) -> Option<&'static Show<'static>> {
     SHOWS.iter().find(|s| s.id == id)
 }
 
@@ -167,7 +176,7 @@ const MIN_GAP: f32 = 0.37;
 /// Where a show has got to.
 #[derive(Default)]
 pub struct Player {
-    id: &'static str,
+    id: String,
     /// Seconds, stretched by the speed setting.
     time: f32,
     step: u64,
@@ -202,9 +211,9 @@ fn wander(which: u64, at: f32) -> f32 {
 impl Player {
     /// What each of `n` lights should do, and how quickly colour and brightness change.
     /// `drops` counts the times the music has dropped. `beat` is `None` when there is no beat to follow, or whether one is landing now.
-    pub fn play(&mut self, show: &'static Show, dt: f32, n: usize, speed: f32, strength: f32, beat: Option<bool>, drops: u64) -> (Vec<Look>, f32, f32) {
+    pub fn play(&mut self, show: &Show, dt: f32, n: usize, speed: f32, strength: f32, beat: Option<bool>, drops: u64) -> (Vec<Look>, f32, f32) {
         if self.id != show.id {
-            *self = Player { id: show.id, since: self.since, gap: self.gap, drops: self.drops, ..Default::default() };
+            *self = Player { id: show.id.into(), since: self.since, gap: self.gap, drops: self.drops, ..Default::default() };
         }
         // Half speed to four times, with the show's own pace in the middle.
         // Flames, stars and comets would flash if they went over double.
@@ -242,26 +251,35 @@ impl Player {
         }
         let motion = if stepped { next } else { motion };
 
-        let colours: Vec<[f32; 3]> = show.colours.iter().map(|c| c.map(|k| k as f32 / 255.0)).collect();
-        let count = colours.len();
-        let at = |i: u64| colours[(i % count as u64) as usize];
+        let ready = |c: &[Rgb]| c.iter().map(|c| c.map(|k| k as f32 / 255.0)).collect::<Vec<[f32; 3]>>();
+        let shared = ready(show.colours);
+        let own: Vec<_> = show.lights.iter().map(|c| ready(c)).collect();
         let (t, step, moves, many) = (self.time, self.step, self.moves, n.max(1) as u64);
         // Shows need more contrast than automatic mode to read as movement.
         let dim = 1.0 - (strength * 1.5).min(0.95);
         let swell = dim + (1.0 - dim) * self.hit;
-        // One loop of the colours takes the same time however many there are.
-        let drift = |each: f32, place: f32| sample(&colours, t / (each * count as f32) + place * 0.6);
 
         let looks = (0..n as u64)
             .map(|i| {
                 let place = i as f32 / many as f32;
+                // A light with its own colours goes through them from the first, wherever it is.
+                let (colours, apart) = match own.get(i as usize) {
+                    Some(mine) if !mine.is_empty() => (mine, 0),
+                    _ => (&shared, 1),
+                };
+                let count = colours.len();
+                let at = |i: u64| colours[(i % count as u64) as usize];
+                let along = place * apart as f32;
+                // One loop of the colours takes the same time however many there are.
+                let drift = |each: f32| sample(colours, t / (each * count as f32) + along * 0.6);
                 let (rgb, level) = match motion {
-                    Step => (at(step + i), 0.4 + 0.6 * swell),
+                    Still => (at(i * apart), 1.0),
+                    Step => (at(step + i * apart), 0.4 + 0.6 * swell),
                     Pulse => (at(step / 4), swell),
-                    Split => (at(step / 2 + i % 2), 0.4 + 0.6 * swell),
+                    Split => (at(step / 2 + i % 2 * apart), 0.4 + 0.6 * swell),
                     Chase => {
                         let round = moves / many;
-                        if moves % many == i { (at(round), 1.0) } else { (at(round + 1), dim) }
+                        if moves % many == i { (at(round), 1.0) } else { (at(round + apart), dim) }
                     }
                     Bounce => {
                         let turn = (2 * many).saturating_sub(2).max(1);
@@ -271,7 +289,7 @@ impl Player {
                     Fill => (at(moves / many), if i <= moves % many { 1.0 } else { dim * 0.4 }),
                     Sides => {
                         let on = (i * 2 >= many) as u64 == step % 2 || many == 1;
-                        (at(step / 4 + (i * 2 >= many) as u64), if on { 1.0 } else { dim * 0.6 })
+                        (at(step / 4 + (i * 2 >= many) as u64 * apart), if on { 1.0 } else { dim * 0.6 })
                     }
                     Mirror => {
                         // Pairs of lights, counted from the middle.
@@ -292,8 +310,8 @@ impl Player {
                         let last = Some(turn(round)).filter(|&s| s <= step).or_else(|| round.checked_sub(1).map(turn));
                         (at((chance(last.unwrap_or(0), 11) * 97.0) as u64), if last == Some(step) { self.hit } else { 0.0 })
                     }
-                    Drift(each) => (drift(each, place), 0.9),
-                    Wave(each) => (drift(each, place), 0.6 + 0.4 * (t * 0.9 - place * TAU).sin()),
+                    Drift(each) => (drift(each), 0.9),
+                    Wave(each) => (drift(each), 0.6 + 0.4 * (t * 0.9 - place * TAU).sin()),
                     Breathe => {
                         // Change colour while dimmest.
                         let breath = t / 6.0;
@@ -322,7 +340,7 @@ impl Player {
                         let x = t / 2.5;
                         let strikes = chance(x as u64, 21) > 0.45 && chance(x as u64 * 131 + 7, i * 17 + 60) > 0.35;
                         let bolt = if strikes { (-x.fract() * 9.0).exp() } else { 0.0 };
-                        let (a, b) = (sample(&colours[..count - 1], t / 12.0 + place * 0.5), at(count as u64 - 1));
+                        let (a, b) = (sample(&colours[..(count - 1).max(1)], t / 12.0 + along * 0.5), at(count as u64 - 1));
                         let roll = 0.18 + 0.12 * wander(i + 7, t * 0.5);
                         ([0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * bolt), roll + (1.0 - roll) * bolt)
                     }
@@ -348,10 +366,14 @@ mod tests {
     use crate::audio::AudioState;
     use crate::engine::Engine;
     use crate::model::{Config, Mode};
+    use crate::own::{Move, Own};
 
     /// Every frame of a show, at 40 a second. `gap` is the time between beats, if any.
     fn run(s: &Show, lights: usize, speed: f32, gap: Option<f32>, secs: f32) -> Vec<Vec<Look>> {
-        let mut cfg = Config { mode: Mode::Show, show: s.id.into(), speed, beat_strength: 1.0, ..Default::default() };
+        play(Config { mode: Mode::Show, show: s.id.into(), speed, beat_strength: 1.0, ..Default::default() }, lights, gap, secs)
+    }
+
+    fn play(mut cfg: Config, lights: usize, gap: Option<f32>, secs: f32) -> Vec<Vec<Look>> {
         let one = cfg.lights[0].clone();
         cfg.lights = vec![one; lights];
         let (mut e, mut a, mut clock) = (Engine::default(), AudioState { working: true, ..Default::default() }, 0.0);
@@ -430,6 +452,64 @@ mod tests {
                     let room = flashes(&f.iter().map(|x| x.iter().map(|l| l.level).sum::<f32>() / lights as f32).collect::<Vec<_>>());
                     assert!(room <= 3, "{} flashes the room {room} times a second, beats {gap:?}", s.id);
                 }
+            }
+        }
+    }
+
+    fn own(moves: &[Move], speed: f32) -> Config {
+        // Some lights with one colour, some with several, and one that uses the show's.
+        let lights = vec![vec![[255, 0, 0]], vec![[0, 0, 255], [255, 255, 255]], vec![], vec![[0, 255, 0], [255, 0, 255], [255, 120, 0]]];
+        let o = Own { id: "own-1".into(), moves: moves.to_vec(), each: true, lights, speed, ..Default::default() };
+        Config { mode: Mode::Show, show: o.id.clone(), own: vec![o], beat_strength: 1.0, ..Default::default() }
+    }
+
+    fn check(cfg: Config, lights: usize, gap: Option<f32>, secs: f32, what: &str) {
+        let f = play(cfg, lights, gap, secs);
+        assert!(f.iter().flatten().all(|l| l.level.is_finite() && l.rgb.iter().all(|c| (0.0..=1.0).contains(c))), "{what}");
+        for i in 0..lights {
+            let n = flashes(&f.iter().map(|x| x[i].level).collect::<Vec<_>>());
+            assert!(n <= 3, "{what} flashes light {i} of {lights} {n} times a second, beats {gap:?}");
+        }
+        let room = flashes(&f.iter().map(|x| x.iter().map(|l| l.level).sum::<f32>() / lights as f32).collect::<Vec<_>>());
+        assert!(room <= 3, "{what} flashes the room {room} times a second, beats {gap:?}");
+    }
+
+    #[test]
+    fn no_movement_in_a_show_of_your_own_flashes_too_often() {
+        for m in Move::ALL {
+            for (lights, speed) in [(1, 1.0), (3, 1.0), (3, 0.75), (8, 1.0)] {
+                for gap in [None, Some(0.35), Some(0.47)] {
+                    check(own(&[m], speed), lights, gap, 45.0, m.label());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn movements_can_follow_each_other_in_any_order() {
+        let beat: Vec<Move> = Move::ALL.into_iter().filter(|m| m.on_the_beat()).collect();
+        // Each movement after every other one, many shows at once so it stays quick.
+        std::thread::scope(|s| {
+            for &a in &beat {
+                let beat = &beat;
+                s.spawn(move || {
+                    let order: Vec<Move> = beat.iter().filter(|b| **b != a).flat_map(|b| [a, *b]).collect();
+                    for (lights, gap) in [(1, 0.38), (3, 0.38), (3, 0.47), (8, 0.38), (8, 0.47)] {
+                        check(own(&order, 1.0), lights, Some(gap), order.len() as f32 * SCENE as f32 * gap * 1.1, a.label());
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn each_light_keeps_to_its_own_colours() {
+        for m in Move::ALL {
+            for x in &play(own(&[m], 0.5), 4, Some(0.5), 40.0)[40..] {
+                let [r, g, b] = x[0].rgb;
+                assert!(r > 0.95 && g < 0.05 && b < 0.05, "{} turned the red light {:?}", m.label(), x[0].rgb);
+                let [r, g, _] = x[1].rgb;
+                assert!((r - g).abs() < 0.05, "{} turned the blue and white light {:?}", m.label(), x[1].rgb);
             }
         }
     }

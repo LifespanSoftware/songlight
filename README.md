@@ -6,7 +6,7 @@ DMX colour control for Windows, Raspberry Pi and Proxmox that follows the music 
 
 - **Automatic mode** takes colours from each song's cover and moves the lights to the beat. Smart picks from ten effects to suit each part of the song. No sign-in or key is needed.
 - **Follows Spotify, any other player that Windows shows media controls for, or just the one you pick**, such as Apple Music, VLC or a browser.
-- **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music.
+- **Light shows** ready to play, such as Disco, Ocean, Candlelight and Fireworks, with or without music. Or make your own, with different colours for each light.
 - **Colour mode** sets all the lights, or one at a time.
 - **Android app** to control the lights over Wi-Fi, and to make them follow the music on your phone.
 - **No PC needed**: a [SongLight Box](docs/BOX.md) runs the lights from a Raspberry Pi or a Proxmox container, worked from your phone or your PC over Wi-Fi.

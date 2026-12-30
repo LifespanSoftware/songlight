@@ -24,6 +24,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Spot build-ups before a drop in Spotify and other players, as the DJ does with your own files.
 - Tap tempo, for when the beat is hard to hear.
 - Use a microphone or line input, for DJ mixers and live bands.
+- Take the lights' colours from what's playing on a Jellyfin TV or phone.
 - Follow Spotify playing on another device. Spotify's own service needs a sign-in and a Premium account for this.
 
 ## DJ
@@ -38,7 +39,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 
 ## SongLight Box
 
-- Send the lights set up on the PC to a box, and back.
+- Send the lights and your own shows from the PC to a box, and back.
 - The DJ on a box, playing through its own speakers.
 - Choose the password of the Wi-Fi it makes for itself.
 - Hear the beat with a USB microphone on the box.
@@ -46,7 +47,7 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 ## Shows
 
 - Groups, such as front and back, with different effects.
-- Make and save your own light shows.
+- Share a show you've made as a file.
 - Saved scenes on number keys.
 - A look for each playlist.
 - Schedules, such as a calm show at sunset or a gentle wake-up. The PC or a SongLight Box has to be on.

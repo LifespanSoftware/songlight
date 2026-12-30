@@ -9,6 +9,7 @@ pub mod jellyfin;
 pub mod late;
 pub mod model;
 pub mod music;
+pub mod own;
 pub mod palette;
 pub mod remote;
 pub mod screen;

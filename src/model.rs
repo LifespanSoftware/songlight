@@ -1,4 +1,6 @@
 //! Settings: the lights, how they are connected, and how they behave.
+use crate::own::{Own, MOST_SHOWS};
+use crate::shows::{self, Show};
 use crate::update::Updates;
 use crate::tiles::Size;
 use serde::{Deserialize, Serialize};
@@ -73,7 +75,7 @@ impl Light {
 pub enum Mode {
     Colour,
     Auto,
-    /// A ready-made light show.
+    /// A light show.
     Show,
 }
 
@@ -186,8 +188,10 @@ pub struct Config {
     pub output: Output,
     pub mode: Mode,
     pub effect: Effect,
-    /// Which ready-made show to play, by its id.
+    /// Which show to play, by its id.
     pub show: String,
+    /// Shows people made themselves.
+    pub own: Vec<Own>,
     /// 0 to 1.
     pub brightness: f32,
     pub beat_strength: f32,
@@ -294,7 +298,8 @@ impl Default for Config {
             output: Output::default(),
             mode: Mode::Auto,
             effect: Effect::Smart,
-            show: crate::shows::SHOWS[0].id.into(),
+            show: shows::SHOWS[0].id.into(),
+            own: vec![],
             brightness: 1.0,
             beat_strength: 0.6,
             speed: 0.5,
@@ -324,6 +329,32 @@ impl Config {
                 colour: [255, 120, 30],
             })
             .collect()
+    }
+
+    /// Any show, ready-made or not.
+    pub fn show(&self, id: &str) -> Option<Show<'_>> {
+        self.own.iter().find(|o| o.id == id).map(Own::show).or_else(|| shows::find(id).cloned())
+    }
+
+    /// The show to play in Light shows.
+    pub fn now_showing(&self) -> Show<'_> {
+        self.show(&self.show).unwrap_or_else(|| shows::SHOWS[0].clone())
+    }
+
+    /// The speed in use. Shows people made have one of their own.
+    pub fn pace(&self) -> f32 {
+        self.own.iter().find(|o| self.mode == Mode::Show && o.id == self.show).map_or(self.speed, |o| o.speed)
+    }
+
+    pub fn pace_mut(&mut self) -> &mut f32 {
+        self.own.iter_mut().find(|o| self.mode == Mode::Show && o.id == self.show).map_or(&mut self.speed, |o| &mut o.speed)
+    }
+
+    pub fn remove_light(&mut self, i: usize) {
+        self.lights.remove(i);
+        for o in self.own.iter_mut().filter(|o| i < o.lights.len()) {
+            o.lights.remove(i);
+        }
     }
 
     pub fn path() -> PathBuf {
@@ -357,6 +388,8 @@ impl Config {
             l.channels.truncate(64);
         }
         self.songs.retain(|_, c| !c.is_empty());
+        self.own.truncate(MOST_SHOWS);
+        self.own.iter_mut().for_each(Own::clean);
         self
     }
 

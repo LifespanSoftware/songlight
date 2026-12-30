@@ -5,18 +5,14 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
-## [0.1.4] - 2026-12-30
+## [0.1.5] - 2026-12-31
 
 ### Changed
 
-- On Home, the brightness slider is now part of Automatic effects, so everything below moves up. Brightness only has a part of its own if you leave Automatic effects out.
-- Home fits much more on one page. Its boxes, buttons and gaps are smaller, and when there's still too much for the window, the tallest boxes scroll inside instead of pushing the rest off the bottom.
-- On Home, DJ is now part of Now playing: start or stop your mix, set its volume and see the next song in the same box. DJ only has a part of its own if you leave Now playing out.
 - Changing the music on DJ no longer stops the mix. The song that's playing finishes, then blends into the new music.
 
 ### Fixed
 
-- The Remove, < and > buttons work again when customising Home.
 - In a small window, the right-hand side of pages is no longer cut off.
 - Songs only just added to Jellyfin can be mixed straight away, before it has finished reading them.
 
@@ -25,6 +21,26 @@ the next day's if that one is already out.
 - On DJ, look through your whole Jellyfin library inside SongLight, with covers: albums, playlists, artists, genres, favourites and songs. Search it, open anything to see its songs, and play them here without opening Jellyfin.
 - Play any Jellyfin song on DJ now or next, or add it to your mix. A mix can be made from several albums, playlists, artists, genres and songs together.
 - A Play next button beside every song in your mix on DJ, for your own files too.
+- Make your own light shows. On Show, press Make your own, then choose a name, how it moves, its colours and its speed. Several movements on the beat can take turns, and your shows are listed first on Show, on Home and in the Android app.
+- Lights can have different colours in a show you make. Give each light one colour to keep, or several to go through.
+
+### Try it
+
+- On DJ, choose Jellyfin server and open an album. Press Mix this: it should start playing in SongLight with Jellyfin closed. While it plays, search for a song and press Play next: it should show as Next, and the music shouldn't stop.
+- On Show, press Light shows, pick one, then press Make your own. Give it a name, press Different for each light and choose a colour for each. The lights should change as you do it. Press Done: the show should be under Yours, and still there after you close and reopen SongLight.
+- In the Android app, press Light shows. The show you made should be under Yours, and pressing it should start it.
+
+## [0.1.4] - 2026-12-30
+
+### Changed
+
+- On Home, the brightness slider is now part of Automatic effects, so everything below moves up. Brightness only has a part of its own if you leave Automatic effects out.
+- Home fits much more on one page. Its boxes, buttons and gaps are smaller, and when there's still too much for the window, the tallest boxes scroll inside instead of pushing the rest off the bottom.
+- On Home, DJ is now part of Now playing: start or stop your mix, set its volume and see the next song in the same box. DJ only has a part of its own if you leave Now playing out.
+
+### Fixed
+
+- The Remove, < and > buttons work again when customising Home.
 
 ### Try it
 
@@ -32,7 +48,6 @@ the next day's if that one is already out.
 - On Home, move the brightness slider beside Automatic effects. The lights should dim and brighten.
 - Add every part to Home and make the window smaller. Boxes that don't fit should scroll when you turn the mouse wheel over them.
 - On Home, press Start the mix in Now playing. It should show the song, the next one, the volume and Stop the mix.
-- On DJ, choose Jellyfin server and open an album. Press Mix this: it should start playing in SongLight with Jellyfin closed. While it plays, search for a song and press Play next: it should show as Next, and the music shouldn't stop.
 
 ## [0.1.3] - 2026-12-29
 

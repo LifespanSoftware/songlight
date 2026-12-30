@@ -10,7 +10,9 @@ START
    to the song's colours. This works before any DMX is connected.
 
 LIGHT SHOWS
-On Show, press Light shows and pick one. They run with or without music.
+On Show, press Light shows and pick one. They run with or without music. To make
+your own, press Make your own, then choose how it moves and its colours. Each
+light can have different ones.
 
 DJ
 On DJ, choose a folder of music files and press Start the mix. SongLight blends

@@ -403,14 +403,16 @@ fn state(shared: &Shared, id: &str) -> Value {
     });
     let all: Vec<Value> = shows::SHOWS
         .iter()
-        .map(|s| json!({ "id": s.id, "name": s.name, "group": s.group.label(), "hint": s.hint, "colours": s.colours, "beat": s.follows_beat() }))
+        .map(|s| (s.clone(), s.colours.to_vec()))
+        .chain(cfg.own.iter().map(|o| (o.show(), o.all_colours(cfg.lights.len()))))
+        .map(|(s, colours)| json!({ "id": s.id, "name": s.name, "group": s.group.label(), "hint": s.hint, "colours": colours, "beat": s.follows_beat() }))
         .collect();
     let effects = Effect::ALL.map(|e| (e, e.hint()));
     json!({
         "t": "state", "box": boxed, "name": pc_name(), "version": env!("CARGO_PKG_VERSION"),
         "mode": cfg.mode, "effect": cfg.effect, "show": cfg.show, "shows": all, "now": live.effect,
         "effects": effects,
-        "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.speed,
+        "brightness": cfg.brightness, "beat": cfg.beat_strength, "speed": cfg.pace(),
         "blackout": shared.blackout.load(Ordering::Relaxed),
         "ok": ok, "output": output, "lights": lights, "song": song,
         "mine": r.song.as_ref().is_some_and(|s| s.0 == id), "elsewhere": r.has_song(),
@@ -474,15 +476,16 @@ fn apply(cfg: &mut Config, c: &Change) {
     };
     set(&mut cfg.brightness, c.brightness);
     set(&mut cfg.beat_strength, c.beat);
-    set(&mut cfg.speed, c.speed);
     set(&mut cfg.dj.volume, c.volume);
     cfg.dj.style = c.style.unwrap_or(cfg.dj.style);
     cfg.delay = c.delay.unwrap_or(cfg.delay).min(late::MOST);
     cfg.mode = c.mode.unwrap_or(cfg.mode);
     cfg.effect = c.effect.unwrap_or(cfg.effect);
-    if let Some(s) = c.show.as_deref().and_then(shows::find) {
-        cfg.show = s.id.into();
+    if let Some(id) = c.show.clone().filter(|id| cfg.show(id).is_some()) {
+        cfg.show = id;
     }
+    // After the show, because some have a speed of their own.
+    set(cfg.pace_mut(), c.speed);
     if let Some(colour) = c.colour {
         for (i, l) in cfg.lights.iter_mut().enumerate() {
             if c.light.is_none_or(|n| n == i) {
@@ -656,6 +659,15 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let cfg = lock(&shared.cfg).clone();
         assert_eq!((cfg.mode, cfg.show.as_str()), (Mode::Show, "ocean"));
+        // Shows made on the PC can be picked too, and keep their own speed.
+        lock(&shared.cfg).own.push(crate::own::Own { id: "own-1".into(), name: "Friday".into(), ..Default::default() });
+        c.send(json!({"t":"set","show":"own-1","speed":0.75}));
+        std::thread::sleep(Duration::from_millis(300));
+        let cfg = lock(&shared.cfg).clone();
+        assert_eq!((cfg.show.as_str(), cfg.own[0].speed, cfg.speed), ("own-1", 0.75, 1.0));
+        let s = state(&shared, "");
+        let mine = s["shows"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!((&mine["name"], &mine["group"], &s["speed"]), (&json!("Friday"), &json!("Yours"), &json!(0.75)));
         assert_eq!(cfg.phones.paired[0].name, "Test phone");
 
         // Music buttons and timing.
