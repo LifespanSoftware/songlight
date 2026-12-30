@@ -10,12 +10,17 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -49,11 +54,14 @@ final class Hub {
     private volatile String state;
     private volatile Collection<Link.Pc> found = java.util.Collections.emptyList();
     private volatile boolean pairing;
+    /** How sending an error report is going: busy, sent or problem. */
+    private volatile JSONObject report = new JSONObject();
     /** Tells the music service to send the song again. */
     volatile int connections;
 
     private Hub(Context c) {
         context = c;
+        Errors.start(c.getFilesDir());
         saved = c.getSharedPreferences("songlight", Context.MODE_PRIVATE);
         if (!saved.contains("id")) saved.edit().putString("id", Crypto.hex(Crypto.random(16))).apply();
         if (paired()) phase = "connecting";
@@ -146,18 +154,92 @@ final class Hub {
                         .put("phase", phase)
                         .put("problem", problem)
                         .put("busy", pairing)
+                        .put("errors", Errors.count())
+                        .put("report", report)
                         .put("found", pcs)
                         .put("pc", saved.getString("name", ""))
                         .put("sharing", sharing)
                         .put("mic", saved.getBoolean("mic", true))
                         .put("songAccess", MusicService.hasSongAccess(context))
                         .put("micAccess", MusicService.hasMicrophone(context))
-                        .put("version", context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName)
+                        .put("version", version())
                         .toString());
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
         });
+    }
+
+    private String version() throws Exception {
+        return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+    }
+
+    /** Shows what an error report would say. Nothing is sent. */
+    void showReport(String doing, String reply) {
+        try {
+            if (!report.has("busy")) report = new JSONObject();
+            tell();
+            String text = Errors.report(version(), "Android " + Build.VERSION.RELEASE, doing, reply);
+            if (screen != null) screen.show(new JSONObject().put("t", "report").put("text", text).toString());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    void clearErrors() {
+        Errors.clear();
+        tell();
+    }
+
+    /** Sends the report just shown, only ever because the person pressed Send. */
+    void sendReport(String text) {
+        if (report.has("busy")) return;
+        reported("busy", "yes");
+        work.execute(() -> {
+            HttpsURLConnection c = null;
+            try {
+                // A SongLight Box's own Wi-Fi has no internet, so this goes whichever way does.
+                ConnectivityManager net = context.getSystemService(ConnectivityManager.class);
+                Network n = net.getActiveNetwork();
+                URL url = new URL("https://songlight.tavvi.app/report");
+                c = (HttpsURLConnection) (n == null ? url.openConnection() : n.openConnection(url));
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setInstanceFollowRedirects(false);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                c.setRequestProperty("X-App-Report", "1");
+                try (OutputStream o = c.getOutputStream()) {
+                    o.write(Crypto.utf8(text));
+                }
+                int status = c.getResponseCode();
+                if (status == 429) {
+                    reported("problem", "Several reports have been sent already. Try again in an hour.");
+                } else if (status / 100 != 2) {
+                    reported("problem", "The report couldn't be sent (error " + status + "). Use Contact us instead.");
+                } else {
+                    byte[] b = new byte[2000];
+                    int got = 0;
+                    try (InputStream in = c.getInputStream()) {
+                        for (int r; got < b.length && (r = in.read(b, got, b.length - got)) > 0; ) got += r;
+                    }
+                    reported("sent", new JSONObject(new String(b, 0, got, StandardCharsets.UTF_8)).optString("ref"));
+                }
+            } catch (IOException | JSONException | RuntimeException e) {
+                reported("problem", "The report couldn't be sent. Check this phone is online, then try again.");
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        });
+    }
+
+    private void reported(String how, String what) {
+        try {
+            report = new JSONObject().put(how, what);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        tell();
     }
 
     private void set(String phase, String problem) {
@@ -177,8 +259,10 @@ final class Hub {
     /** Looks for PCs until one is paired, then keeps the connection open while it is wanted. */
     private void run() {
         long lost = 0;
+        boolean noted = false;
         while (true) {
             waitUntilWanted();
+            String why = "";
             if (!paired()) {
                 if (!phase.equals("find")) set("find", problem);
                 Collection<Link.Pc> now = Link.find(1500, "");
@@ -192,21 +276,32 @@ final class Hub {
                 link = l;
                 talk(l);
             } catch (Link.Problem e) {
+                why = e.getMessage();
                 if (e.forgotten) {
+                    Errors.note("Connection", why, "");
                     forget(e.getMessage());
                     continue;
                 }
             } catch (IOException | RuntimeException e) {
                 // Try again below.
+                why = Errors.describe(e);
             } finally {
                 link = null;
             }
-            if (connected()) lost = System.currentTimeMillis();
+            if (connected()) {
+                lost = System.currentTimeMillis();
+                noted = false;
+            }
             if (!wanted()) {
                 phase = "connecting";
                 continue;
             }
             boolean brief = System.currentTimeMillis() - lost < 5000;
+            // Once each time it goes, not every time it tries again.
+            if (!brief && !noted) {
+                noted = true;
+                Errors.note("Connection", "Can't reach the PC or box (" + why + ")", saved.getString("name", ""));
+            }
             set("connecting", brief ? "" : "Can't reach " + saved.getString("name", "the PC") + ". Check it's on, with SongLight running, and this phone is on the same Wi-Fi.");
             // The router may have given the PC a new address.
             for (Link.Pc p : Link.find(1200, saved.getString("host", ""))) {
@@ -265,6 +360,7 @@ final class Hub {
             } catch (Link.Problem e) {
                 wrong = e.getMessage();
             } catch (Exception e) {
+                Errors.note("Pairing", "Can't reach it to pair (" + Errors.describe(e) + ")", "");
                 wrong = "Can't reach it. On a PC, check SongLight is open, its Phone page is switched on, and Windows allows it on private networks.";
             }
             problem = wrong;

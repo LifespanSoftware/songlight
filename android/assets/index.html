@@ -77,9 +77,14 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px;
 .switch input:checked { background: var(--text); }
 .switch input:checked::after { transform: translateX(24px); background: var(--room); }
 .need { background: var(--panel); border-radius: 8px; padding: 16px; margin: 10px 0; display: grid; gap: 12px; }
-footer { padding-top: 22px; border-top: 1px solid var(--control); display: grid; gap: 14px; justify-items: start; font-size: 14px; }
+footer { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--control); display: grid; gap: 14px; justify-items: start; font-size: 14px; }
 footer a { color: #8abeff; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#report > * { margin: 14px 0 0; }
+#report label { display: block; }
+.links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.links a { padding: 10px 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 monospace; max-height: 240px; overflow: auto; margin: 0; padding: 12px; background: #101013; border: 1px solid var(--line); border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -187,12 +192,26 @@ footer a { color: #8abeff; }
       </div>
     </section>
 
-    <footer>
-      <button id="forget"></button>
-      <p class="muted">SongLight <span id="version"></span><br>Copyright © 2026 <a href="https://lifespansoftware.com/">LifespanSoftware.com</a></p>
-      <p class="muted">Not made or endorsed by Spotify.</p>
-    </footer>
   </div>
+  <footer>
+    <button id="forget"></button>
+    <h2>About</h2>
+    <p class="muted">SongLight <span id="version"></span></p>
+    <p class="links"><a href="https://songlight.tavvi.app/help">Help</a><a href="https://songlight.tavvi.app/contact">Contact us</a><a href="https://songlight.tavvi.app/download">Newest version</a><a href="https://songlight.tavvi.app/privacy">Privacy policy</a><a href="https://songlight.tavvi.app/terms">Terms</a><a href="https://songlight.tavvi.app/licence">Licence</a></p>
+    <p class="muted" id="errors"></p>
+    <p id="reportSent" role="status" hidden></p>
+    <div class="choices" id="reportStart"><button id="reportOpen">Report a problem</button><button id="errorsClear">Clear the list</button></div>
+    <form id="report" hidden>
+      <label>What were you doing? (optional)<input type="text" id="reportDoing" autocomplete="off" maxlength="1000"></label>
+      <label>Your email address, if you'd like a reply (optional)<input type="text" inputmode="email" id="reportReply" autocapitalize="off" autocomplete="off" maxlength="200"></label>
+      <p class="muted">This is what will be sent. Names, passwords and addresses have been taken out.</p>
+      <pre id="reportText" tabindex="0"></pre>
+      <p class="warn" id="reportProblem" role="alert" hidden></p>
+      <div class="choices"><button class="main" id="reportSend">Send to Lifespan Software</button><button type="button" id="reportCancel">Cancel</button></div>
+      <p class="muted">We only use it to find and fix problems.</p>
+    </form>
+    <p class="muted">Copyright © 2026 <a href="https://lifespansoftware.com/">LifespanSoftware.com</a><br>Not made or endorsed by Spotify.</p>
+  </footer>
 </main>
 <script>
 'use strict'
@@ -200,6 +219,7 @@ const $ = id => document.getElementById(id)
 const ask = m => window.Phone && Phone.ask(JSON.stringify(m))
 const send = what => ask({ do: 'send', what })
 const set = c => send({ t: 'set', ...c })
+addEventListener('error', e => ask({ do: 'error', what: `${e.message} at line ${e.lineno}` }))
 let app = {}, pc = null, target = null, light = null, sure = 0
 
 // What PCs before version 0.1.2 have. Newer ones send their own list.
@@ -224,13 +244,24 @@ function button(text, on, act) {
 
 // Called by the app with its own state, or the PC's.
 function show(m) {
-  if (m.t === 'state') { pc = m; drawPc() } else { app = m; drawApp() }
+  if (m.t === 'report') $('reportText').textContent = m.text
+  else if (m.t === 'state') { pc = m; drawPc() } else { app = m; drawApp() }
 }
 
 function drawApp() {
   const paired = app.phase !== 'find'
   if (paired) target = null
-  $('control').hidden = !paired
+  $('control').hidden = $('forget').hidden = !paired
+  const r = app.report
+  $('errors').textContent = (app.errors ? `${app.errors} ${app.errors === 1 ? 'error' : 'errors'} in the list. ` : 'No errors. ') + "SongLight keeps a list of what goes wrong on this phone. It's only sent if you send it."
+  $('errorsClear').hidden = !app.errors
+  if (r.sent !== undefined) reportOpen(false)
+  $('reportSent').hidden = r.sent === undefined
+  $('reportSent').textContent = `Sent. Thank you, this helps us fix it.${r.sent ? ` Your reference is ${r.sent}.` : ''}`
+  $('reportProblem').hidden = !r.problem
+  $('reportProblem').textContent = r.problem || ''
+  $('reportSend').disabled = $('reportDoing').disabled = $('reportReply').disabled = !!r.busy
+  $('reportSend').textContent = r.busy ? 'Sending' : 'Send to Lifespan Software'
   $('code').hidden = paired || !target
   $('find').hidden = paired || !!target
   if (!paired) pc = null
@@ -519,6 +550,14 @@ $('forget').onclick = () => {
   $('forget').textContent = "Press again. You'll need a new code"
   setTimeout(() => { if (sure) { sure = 0; $('forget').textContent = FORGET } }, 4000)
 }
+// People always see the report before they send it.
+function reportOpen(on) { $('report').hidden = !on; $('reportStart').hidden = on }
+const reportShow = () => ask({ do: 'report', doing: $('reportDoing').value, reply: $('reportReply').value })
+$('reportOpen').onclick = () => { $('reportDoing').value = ''; reportShow(); reportOpen(true) }
+$('reportDoing').oninput = $('reportReply').oninput = reportShow
+$('reportCancel').onclick = () => reportOpen(false)
+$('errorsClear').onclick = () => ask({ do: 'clearErrors' })
+$('report').onsubmit = e => { e.preventDefault(); if ($('reportText').textContent) ask({ do: 'sendReport', text: $('reportText').textContent }) }
 addEventListener('resize', () => drawPad())
 </script>
 </body>

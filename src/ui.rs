@@ -4,6 +4,7 @@ mod home;
 mod jellyfin;
 mod library;
 mod maker;
+mod report;
 mod screen;
 mod settings;
 mod setup;
@@ -63,6 +64,8 @@ pub struct App {
     /// Choosing what to play from Jellyfin, and the words to look for.
     shelf: library::Shelf,
     maker: maker::Maker,
+    /// The error report being looked at before it's sent.
+    report: Option<report::Draft>,
 }
 
 impl App {
@@ -84,6 +87,7 @@ impl App {
             server: String::new(),
             shelf: Default::default(),
             maker: Default::default(),
+            report: None,
             saved,
             save_check: Instant::now(),
             save_problem: None,
@@ -97,6 +101,9 @@ impl App {
     fn save(&mut self, cfg: &Config) {
         if *cfg != self.saved {
             self.save_problem = cfg.save().err().map(|e| format!("Settings could not be saved ({e})"));
+            if let Some(p) = &self.save_problem {
+                songlight::report::note("Settings", p);
+            }
             self.saved = cfg.clone();
         }
     }
@@ -760,6 +767,7 @@ impl App {
                 });
             }
         }
+        self.report_part(ui, cfg);
         legal(ui);
     }
 }
@@ -781,9 +789,13 @@ fn about(ui: &mut Ui) {
     });
     ui.label(RichText::new("Free to use, change and share under the MIT licence.").color(MUTED));
     ui.add_space(10.0);
-    ui.hyperlink_to("What's new", concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/CHANGELOG.md"));
-    ui.hyperlink_to("Newest version", concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"));
-    ui.hyperlink_to("Report a problem", concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 18.0;
+        for (name, page) in [("What's new", "whats-new"), ("Newest version", "download"), ("Help", "help"), ("Contact us", "contact"), ("Privacy policy", "privacy"), ("Terms", "terms"), ("Licence", "licence")] {
+            ui.hyperlink_to(name, format!("{}/{page}", songlight::report::SITE));
+        }
+        ui.hyperlink_to("Source code", env!("CARGO_PKG_REPOSITORY"));
+    });
 }
 
 /// Lists the general choices, then each player open now.
@@ -990,8 +1002,10 @@ fn page(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Always the newest release, so the code never needs changing.
-const APP: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest/download/SongLight-Android.apk");
+/// A page that always has the newest release, so the code never needs changing.
+const APP: &str = "https://songlight.tavvi.app/download";
+/// The app itself, for when the page above can't be reached.
+const APK: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest/download/SongLight-Android.apk");
 
 fn get_the_app(ui: &mut Ui) {
     ui.add_space(24.0);
@@ -1004,7 +1018,7 @@ fn get_the_app(ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_max_width(right - ui.min_rect().left());
             for step in [
-                "1. Point your phone's camera at this code and open the link. The newest version downloads.",
+                "1. Point your phone's camera at this code and open the link. Press Download for Android.",
                 "2. Open the file. Android asks you to allow installs from your browser the first time.",
                 "3. Open SongLight on your phone, choose this PC and type the code from Pair a phone.",
             ] {
@@ -1012,7 +1026,11 @@ fn get_the_app(ui: &mut Ui) {
                 ui.add_space(4.0);
             }
             ui.label(RichText::new("It needs Android 8 or later. There is no iPhone app.").color(MUTED));
-            ui.hyperlink_to("Download it here instead", APP);
+            ui.horizontal(|ui| {
+                ui.hyperlink_to("songlight.tavvi.app/download", APP);
+                ui.add_space(10.0);
+                ui.hyperlink_to("Get it from GitHub instead", APK);
+            });
         });
     });
 }
@@ -1023,7 +1041,7 @@ fn qr_code(ui: &mut Ui, text: &str) {
     let dot = (4.0 * ui.pixels_per_point()).round() / ui.pixels_per_point();
     let (n, edge) = (code.size(), 4);
     let (space, seen) = ui.allocate_exact_size(Vec2::splat((n + 2 * edge) as f32 * dot), Sense::hover());
-    seen.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, "QR code to download the Android app"));
+    seen.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, "QR code for the page to download the Android app"));
     let px = ui.pixels_per_point();
     let corner = (space.min.to_vec2() * px).round().to_pos2() / px;
     let mut m = Mesh::default();

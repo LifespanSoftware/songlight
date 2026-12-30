@@ -90,6 +90,7 @@ public final class MusicService extends Service {
             }
         } catch (RuntimeException e) {
             // Android refused, for example because the app was no longer on screen.
+            Errors.note("Music", "Android didn't allow sharing (" + Errors.describe(e) + ")", "");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -127,6 +128,7 @@ public final class MusicService extends Service {
                 }
             } catch (JSONException | RuntimeException e) {
                 // The player closed halfway through. Look again next time.
+                Errors.note("Music", "Couldn't read the song (" + Errors.describe(e) + ")", "");
             }
             sleep(600);
         }
@@ -230,6 +232,7 @@ public final class MusicService extends Service {
                 }
             } catch (RuntimeException e) {
                 // Another app may have the microphone. Try again shortly.
+                Errors.note("Microphone", Errors.describe(e), "");
                 sleep(3000);
             } finally {
                 if (r != null) r.release();

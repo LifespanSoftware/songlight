@@ -12,6 +12,7 @@ pub mod music;
 pub mod own;
 pub mod palette;
 pub mod remote;
+pub mod report;
 pub mod screen;
 pub mod shows;
 pub mod spotify;
@@ -43,6 +44,7 @@ pub struct Shared {
     pub spotify: Mutex<spotify::State>,
     pub host: Mutex<host::State>,
     pub jellyfin: Mutex<jellyfin::State>,
+    pub report: Mutex<report::Phase>,
     /// Light being identified, and when that started.
     pub test: Mutex<Option<(usize, Instant)>>,
 }
@@ -79,6 +81,7 @@ impl Shared {
             spotify: Default::default(),
             host: Default::default(),
             jellyfin: Default::default(),
+            report: Default::default(),
             test: Mutex::new(None),
         })
     }

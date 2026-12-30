@@ -44,12 +44,14 @@ The [guide](docs/GUIDE.md) shows each part with pictures:
 - [DJ](docs/GUIDE.md#dj), with your own files, Jellyfin or a Spotify playlist
 - [Your phone](docs/GUIDE.md#your-phone)
 - [Settings](docs/GUIDE.md#settings), including a second screen and a lock
+- [When something goes wrong](docs/GUIDE.md#when-something-goes-wrong), and how to send an error report
 - [SongLight Box](docs/BOX.md), to run the lights without a PC
 
 ## Privacy and security
 
 - Nothing SongLight hears is recorded or sent anywhere. It works out the beat from the sound on the PC and forgets it.
 - Your music files are only read, and nothing about them leaves the PC.
+- SongLight keeps a list of errors on your device, with passwords and addresses taken out. It's only sent to Lifespan Software if you read it and press Send. See the [privacy policy](https://songlight.tavvi.app/privacy).
 - With Jellyfin, you approve a code, so SongLight never sees your password. Over the internet it only connects with https.
 - With Spotify, you sign in through your browser. SongLight may only change playlists, and forgets the sign-in when it closes.
 - Phones pair using SPAKE2, so nobody listening on the network can work out the code, and five wrong tries cancel it. Everything after that is encrypted with AES-256-GCM. The PC only answers devices on private networks, only while the switch is on, and you can remove a phone at any time.

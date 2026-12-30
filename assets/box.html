@@ -36,6 +36,9 @@ header { padding-bottom: 20px; }
 .digits { font-size: 42px; letter-spacing: .2em; font-variant-numeric: tabular-nums; margin: 8px 0; }
 #pin { font-size: 28px; letter-spacing: .2em; height: 64px; }
 a { color: #8abeff; }
+#report label { margin-top: 14px; }
+#report > .muted { margin-top: 14px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; max-height: 240px; overflow: auto; margin: 10px 0; padding: 12px; background: #101013; border: 1px solid #3a3a43; border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -103,6 +106,23 @@ a { color: #8abeff; }
       <h2>PIN</h2>
       <form id="newPin" class="row"><label class="grow">New PIN, 4 to 8 numbers<input id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label><button>Change</button></form>
     </section>
+
+    <section>
+      <h2>Errors</h2>
+      <p class="muted" id="errors"></p>
+      <p id="reportSent" role="status" hidden></p>
+      <div class="row" id="reportStart"><button id="reportOpen">Report a problem</button><button id="errorsClear">Clear the list</button></div>
+      <form id="report" hidden>
+        <label>What were you doing? (optional)<input id="doing" autocomplete="off" maxlength="1000"></label>
+        <label>Your email address, if you'd like a reply (optional)<input id="reply" type="email" autocomplete="email" maxlength="200"></label>
+        <p class="muted">This is what will be sent. Names, passwords and addresses have been taken out.</p>
+        <pre id="reportText" tabindex="0"></pre>
+        <p class="warn" id="reportProblem" role="alert" hidden></p>
+        <div class="row"><button class="main" id="reportSend">Send to Lifespan Software</button><button type="button" id="reportCancel">Cancel</button></div>
+        <p class="muted">We only use it to find and fix problems. <a href="https://songlight.tavvi.app/privacy">Privacy policy</a></p>
+      </form>
+    </section>
+    <p class="muted" style="font-size:14px"><a href="https://songlight.tavvi.app/help">Help</a> · <a href="https://songlight.tavvi.app/contact">Contact us</a> · <a href="https://songlight.tavvi.app/privacy">Privacy policy</a> · <a href="https://songlight.tavvi.app/terms">Terms</a> · <a href="https://songlight.tavvi.app/licence">Licence</a></p>
     <p class="muted" style="font-size:14px">SongLight <span id="version"></span>. Copyright © 2026 <a href="https://lifespansoftware.com/">LifespanSoftware.com</a>. <a href="/licences">Licences</a></p>
   </div>
 </main>
@@ -124,7 +144,7 @@ async function act(what) {
     const a = await r.json()
     if (a.problem) { say(a.problem); $('problem').scrollIntoView({ block: 'center' }) }
     refresh()
-    return r.ok
+    return r.ok && a
   } catch { say("Can't reach the box. Check it's on and you're on the same Wi-Fi.") }
   return false
 }
@@ -185,6 +205,17 @@ function draw() {
   $('rowButton').textContent = now.setUp ? 'Replace my lights with these' : 'Set up these lights'
   $('lightsAbout').textContent = now.setUp ? 'Set each light to its number, using the buttons and display on the light. It may show as A001 or d001.' : 'Tell the box what lights you have. If they are not all the same, start with one kind and change the others below.'
   if (!draft) drawLights()
+
+  const r = now.report
+  $('errors').textContent = (now.errors ? `${now.errors} ${now.errors === 1 ? 'error' : 'errors'} in the list. ` : 'No errors. ') + "The box keeps a list of what goes wrong. It's only sent if you send it."
+  $('errorsClear').hidden = !now.errors
+  if (r.sent !== undefined) reportOpen(false)
+  $('reportSent').hidden = r.sent === undefined
+  $('reportSent').textContent = `Sent. Thank you, this helps us fix it.${r.sent ? ` Your reference is ${r.sent}.` : ''}`
+  $('reportProblem').hidden = !r.problem
+  $('reportProblem').textContent = r.problem || ''
+  $('reportSend').disabled = $('doing').disabled = $('reply').disabled = !!r.busy
+  $('reportSend').textContent = r.busy ? 'Sending' : 'Send to Lifespan Software'
 
   $('code').hidden = !now.code
   if (now.code) { $('digits').textContent = now.code.digits; $('left').textContent = `Type this into the app within ${Math.ceil(now.code.left / 60)} minutes. It works once.` }
@@ -273,6 +304,18 @@ $('save').onclick = async () => {
   if (await act({ do: 'lights', lights })) { draft = null; $('save').hidden = true; $('lights').dataset.key = '' ; refresh() }
 }
 $('light').onclick = () => act({ do: 'dark', on: false })
+// People always see the report before they send it.
+function reportOpen(on) { $('report').hidden = !on; $('reportStart').hidden = on }
+async function reportShow() {
+  const a = await act({ do: 'report', doing: $('doing').value, reply: $('reply').value })
+  if (a) $('reportText').textContent = a.text
+  return a
+}
+$('reportOpen').onclick = async () => { $('doing').value = ''; if (await reportShow()) { now.report = {}; draw(); reportOpen(true) } }
+$('doing').onchange = $('reply').onchange = reportShow
+$('reportCancel').onclick = () => reportOpen(false)
+$('errorsClear').onclick = () => act({ do: 'forget' })
+$('report').onsubmit = async e => { e.preventDefault(); if (await reportShow()) act({ do: 'send', text: $('reportText').textContent }) }
 $('pair').onclick = () => act({ do: 'code' })
 refresh()
 </script>

@@ -10,6 +10,7 @@ the next day's if that one is already out.
 ### Changed
 
 - Changing the music on DJ no longer stops the mix. The song that's playing finishes, then blends into the new music.
+- The code on Phone now opens songlight.tavvi.app/download, which always has the newest version for each device.
 
 ### Fixed
 
@@ -24,6 +25,9 @@ the next day's if that one is already out.
 - Make your own light shows. On Show, press Make your own, then choose a name, how it moves, its colours and its speed. Several movements on the beat can take turns, and your shows are listed first on Show, on Home and in the Android app.
 - Lights can have different colours in a show you make. Give each light one colour to keep, or several to go through.
 - A guide with pictures of every part of SongLight, on GitHub.
+- A list of what goes wrong, kept on your PC, phone or SongLight Box with private details taken out. In About, press Report a problem to read it and send it to Lifespan Software. Nothing is sent unless you do.
+- Links to help, contact, the privacy policy, terms and licence, in About on the PC, in the Android app and on SongLight Box's setup page.
+- A page in the guide about errors: what's in the list, how to send it and what happens next.
 
 ### Try it
 
@@ -31,6 +35,10 @@ the next day's if that one is already out.
 - On Show, press Light shows, pick one, then press Make your own. Give it a name, press Different for each light and choose a colour for each. The lights should change as you do it. Press Done: the show should be under Yours, and still there after you close and reopen SongLight.
 - In the Android app, press Light shows. The show you made should be under Yours, and pressing it should start it.
 - On GitHub, open the guide from the top of the README. Each part should have pictures that match what the app shows.
+- On Phone, point your phone's camera at the code. songlight.tavvi.app/download should open, and its Android button should download this version.
+- Unplug the DMX adapter while SongLight is using it, then open About. The count of errors should go up. Press Report a problem: the error should be listed, with nothing private in it.
+- Press Send to Lifespan Software. It should thank you and show a reference number. Try it in the Android app too, under About at the bottom.
+- In About, press Contact us, Privacy policy, Terms and Licence. Each should open its page on songlight.tavvi.app.
 
 ## [0.1.4] - 2026-12-30
 

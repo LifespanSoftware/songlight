@@ -7,6 +7,7 @@ use songlight::{model::Config, Shared};
 use std::sync::atomic::Ordering;
 
 fn main() {
+    songlight::report::catch_crashes();
     let shared = Shared::new(Config::load());
     let output = {
         let s = shared.clone();
@@ -31,6 +32,10 @@ fn main() {
         std::thread::spawn(move || songlight::jellyfin::remote::run(s));
         let s = shared.clone();
         std::thread::spawn(move || songlight::jellyfin::library::run(s));
+    }
+    {
+        let s = shared.clone();
+        std::thread::spawn(move || songlight::report::watch(s));
     }
     #[cfg(windows)]
     {
@@ -61,6 +66,7 @@ fn main() {
     #[cfg(windows)]
     songlight::update::install(&shared);
     if let Err(e) = result {
+        songlight::report::note("Window", &e.to_string());
         ui::fatal(&format!("SongLight could not open its window.\n\n{e}\n\nUpdating the graphics driver usually fixes this."));
     }
 }
