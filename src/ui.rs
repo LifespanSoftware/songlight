@@ -2,6 +2,8 @@ mod bar;
 mod dj;
 mod home;
 mod jellyfin;
+mod library;
+mod maker;
 mod screen;
 mod settings;
 mod setup;
@@ -10,6 +12,7 @@ use eframe::egui::{self, *};
 use songlight::model::{preset_name, Config, Effect, Follow, Light, Mode, Output, OutputKind, Rgb, Role, PRESETS};
 use songlight::update::{self, Ask, Phase, Updates};
 use songlight::{audio::AudioState, devices, dmx, palette, engine::Look, lock, music::MusicState, remote, shows, Live, Shared};
+use maker::show_choices;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -58,8 +61,8 @@ pub struct App {
     /// The Jellyfin address being typed.
     server: String,
     /// Choosing what to play from Jellyfin, and the words to look for.
-    choosing: bool,
-    finding: String,
+    shelf: library::Shelf,
+    maker: maker::Maker,
 }
 
 impl App {
@@ -79,8 +82,8 @@ impl App {
             picture: Default::default(),
             jelly: Default::default(),
             server: String::new(),
-            choosing: false,
-            finding: String::new(),
+            shelf: Default::default(),
+            maker: Default::default(),
             saved,
             save_check: Instant::now(),
             save_problem: None,
@@ -106,6 +109,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_millis(33));
+        lock(&self.shared.dj).asks.append(&mut self.shelf.then);
         let before = lock(&self.shared.cfg).clone();
         let mut cfg = before.clone();
         let live = lock(&self.shared.live).clone();
@@ -203,7 +207,9 @@ impl App {
     }
 
     fn show_page(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
-        let controls = if cfg.dj.tag.is_empty() { 330.0 } else { 430.0 };
+        // Making a show needs more room.
+        let making = cfg.mode == Mode::Show && self.maker.open.is_some();
+        let controls = if making { 560.0 } else if cfg.dj.tag.is_empty() { 330.0 } else { 430.0 };
         let height = (ui.available_height() - controls).max(180.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         self.stage(ui, rect, &resp, cfg, live);
@@ -226,13 +232,13 @@ impl App {
                     slider(ui, "Brightness", &mut cfg.brightness);
                 });
                 ui.add_space(16.0);
-                if !cfg.dj.tag.is_empty() {
+                if !making && !cfg.dj.tag.is_empty() {
                     self.tag_panel(ui, cfg);
                     ui.add_space(16.0);
                 }
                 match cfg.mode {
                     Mode::Auto => self.auto_controls(ui, cfg, live, music, audio),
-                    Mode::Show => show_controls(ui, cfg),
+                    Mode::Show => self.show_controls(ui, cfg),
                     Mode::Colour => self.colour_controls(ui, cfg),
                 }
             });
@@ -251,7 +257,7 @@ impl App {
         let slot = rect.width() / n as f32;
         let top = rect.top() + 40.0;
         let floor = rect.bottom() - 34.0;
-        let picking = cfg.mode == Mode::Colour;
+        let picking = self.picking(cfg);
         let hovered = resp.hover_pos().map(|q| ((q.x - rect.left()) / slot) as usize).filter(|&i| i < n);
         if picking && resp.clicked() {
             self.selected = if hovered == self.selected { None } else { hovered };
@@ -518,7 +524,7 @@ impl App {
             ui.add_space(8.0);
         }
         if let Some(i) = remove {
-            cfg.lights.remove(i);
+            cfg.remove_light(i);
             self.selected = None;
             self.open_channels = None;
         }
@@ -978,7 +984,7 @@ const SWATCHES: &[(&str, Rgb)] = &[
 fn page(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         Frame::new().inner_margin(Margin::symmetric(24, 22)).show(ui, |ui| {
-            ui.set_max_width(980.0);
+            ui.set_max_width(ui.available_width().min(980.0));
             add(ui);
         });
     });
@@ -1106,52 +1112,6 @@ fn effect_choices(ui: &mut Ui, cfg: &mut Config, live: &Live, audio: &AudioState
             }
         }
     });
-}
-
-/// Every ready-made show, each with its colours along the bottom.
-fn show_choices(ui: &mut Ui, cfg: &mut Config) {
-    let on = cfg.mode == Mode::Show;
-    for g in shows::Group::ALL {
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(72.0, button_height(ui)), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_min_width(72.0);
-                ui.label(RichText::new(g.label()).color(MUTED));
-            });
-            ui.horizontal_wrapped(|ui| {
-                for s in shows::SHOWS.iter().filter(|s| s.group == g) {
-                    let r = choice(ui, on && cfg.show == s.id, s.name).on_hover_text(s.hint);
-                    let bar = Rect::from_min_max(pos2(r.rect.left() + 8.0, r.rect.bottom() - 5.0), pos2(r.rect.right() - 8.0, r.rect.bottom() - 2.0));
-                    let w = bar.width() / s.colours.len() as f32;
-                    for (i, c) in s.colours.iter().enumerate() {
-                        let at = Rect::from_min_size(pos2(bar.left() + w * i as f32, bar.top()), vec2(w, bar.height()));
-                        ui.painter().rect_filled(at, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
-                    }
-                    if r.clicked() {
-                        (cfg.mode, cfg.show) = (Mode::Show, s.id.into());
-                    }
-                }
-            });
-        });
-        ui.add_space(4.0);
-    }
-}
-
-fn show_controls(ui: &mut Ui, cfg: &mut Config) {
-    let now = shows::find(&cfg.show);
-    ui.horizontal(|ui| {
-        slider(ui, "Speed", &mut cfg.speed);
-        if now.is_some_and(|s| s.follows_beat()) {
-            ui.add_space(20.0);
-            slider(ui, "Beat strength", &mut cfg.beat_strength);
-        }
-    });
-    ui.add_space(10.0);
-    show_choices(ui, cfg);
-    ui.add_space(6.0);
-    if let Some(s) = now {
-        let beat = if s.follows_beat() { ". Keeps a steady pace when there's no music" } else { "" };
-        ui.label(RichText::new(format!("{}{beat}", s.hint)).color(MUTED));
-    }
 }
 
 fn slider(ui: &mut Ui, name: &str, v: &mut f32) {

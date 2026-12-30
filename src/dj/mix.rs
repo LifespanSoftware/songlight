@@ -174,6 +174,20 @@ impl Mixer {
         self.next.is_some()
     }
 
+    /// Takes back the song that was waiting. False once it can be heard, or if there isn't one.
+    pub fn take_back(&mut self) -> bool {
+        if self.next.as_ref().is_none_or(|n| n.1.begun) {
+            return false;
+        }
+        self.finished.extend(self.next.take().map(|n| n.0));
+        true
+    }
+
+    /// Seconds left of the song that is playing.
+    pub fn left(&self) -> Option<f64> {
+        self.now.as_ref().map(|d| ((d.facts.ends as f64 - d.beat()) * 60.0 / (d.facts.bpm * d.speed)).max(0.0))
+    }
+
     /// Seconds before the next blend starts.
     pub fn until_blend(&self) -> Option<f64> {
         let (old, (_, b)) = self.now.as_ref().zip(self.next.as_ref())?;

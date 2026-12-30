@@ -313,7 +313,7 @@ function drawPc() {
   $('modes').children[1].hidden = !shows.length
   $('beatRow').hidden = pc.mode === 'Show' && !!now && !now.beat
   $('showHint').textContent = now ? now.hint + (now.beat ? ". Keeps a steady pace when there's no music" : '') : ''
-  rebuild($('shows'), pc.show + shows.length, () => [...new Set(shows.map(s => s.group))].flatMap(g => {
+  rebuild($('shows'), pc.show + JSON.stringify(shows), () => [...new Set(shows.map(s => s.group))].flatMap(g => {
     const h = document.createElement('h2'), box = document.createElement('div')
     h.textContent = g
     box.className = 'choices'

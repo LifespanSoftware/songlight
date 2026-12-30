@@ -1,7 +1,6 @@
 //! The DJ page: mixes the person's own music, or fills a Spotify playlist.
 use super::*;
 use songlight::dj::{self, plan::Style, Ask, From, Listened};
-use songlight::jellyfin;
 use songlight::spotify;
 
 impl App {
@@ -49,35 +48,54 @@ impl App {
             }
         });
         ui.add_space(10.0);
-        match cfg.dj.from {
-            From::Folder => self.folder_picker(ui, cfg),
-            From::Jellyfin => self.jellyfin_picker(ui, cfg),
-        }
-        if cfg.dj.source().is_empty() {
-            return;
-        }
+        let on = lock(&self.shared.dj).on;
+        let ready = match cfg.dj.from {
+            From::Folder => {
+                self.folder_picker(ui, cfg);
+                true
+            }
+            From::Jellyfin => self.jellyfin_connect(ui, cfg),
+        };
         ui.add_space(10.0);
+        if on || !cfg.dj.source().is_empty() {
+            self.dj_controls(ui, cfg);
+            self.songs(ui);
+            ui.add_space(14.0);
+        }
+        if ready && cfg.dj.from == From::Jellyfin {
+            self.jellyfin_library(ui, cfg);
+        }
+    }
 
-        self.dj_controls(ui, cfg);
-        let all = lock(&self.shared.dj).songs.len();
+    /// Every song in the mix, and what SongLight made of it.
+    fn songs(&mut self, ui: &mut Ui) {
+        let all = lock(&self.shared.dj).progress().1;
         CollapsingHeader::new(format!("Songs ({all})")).id_salt("dj songs").show(ui, |ui| {
             if ui.button("Look again").on_hover_text("Finds songs added since. Stops the mix").clicked() {
                 lock(&self.shared.dj).asks.push(Ask::Look);
             }
             ui.add_space(4.0);
-            let d = lock(&self.shared.dj);
-            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show_rows(ui, 22.0, d.songs.len(), |ui, rows| {
-                for (i, s) in d.songs[rows.clone()].iter().enumerate().map(|(k, s)| (k + rows.start, s)) {
+            let mut d = lock(&self.shared.dj);
+            let here: Vec<usize> = (0..d.songs.len()).filter(|i| !d.songs[*i].gone).collect();
+            let mut next = None;
+            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show_rows(ui, 30.0, here.len(), |ui, rows| {
+                for (i, s) in here[rows].iter().map(|i| (*i, &d.songs[*i])) {
                     ui.horizontal(|ui| {
-                        ui.set_height(22.0);
+                        ui.set_height(30.0);
                         let w = ui.available_width();
                         let name = if s.artist.is_empty() { s.title.clone() } else { format!("{}, {}", s.title, s.artist) };
                         let now = d.now == Some(i);
                         let colour = if now || matches!(s.state, Listened::Ready(_)) { TEXT } else { MUTED };
-                        ui.allocate_ui_with_layout(vec2(w * 0.55, 22.0), Layout::left_to_right(Align::Center), |ui| {
-                            ui.set_min_width(w * 0.55);
+                        ui.allocate_ui_with_layout(vec2(w * 0.5, 30.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.set_min_width(w * 0.5);
                             ui.add(Label::new(RichText::new(name).color(colour)).truncate());
                         });
+                        if d.on && !matches!(s.state, Listened::No(_)) {
+                            let b = ui.push_id(i, |ui| ui.add_enabled(!now, Button::new("Play next").min_size(vec2(60.0, 26.0)))).inner;
+                            if b.on_hover_text("Blends in after this song").clicked() {
+                                next = Some(s.place.key());
+                            }
+                        }
                         let about = match &s.state {
                             _ if now => "Playing".into(),
                             Listened::NotYet => "Not listened to yet".into(),
@@ -88,6 +106,9 @@ impl App {
                     });
                 }
             });
+            if let Some(key) = next {
+                d.asks.push(Ask::Next(key));
+            }
         });
     }
 
@@ -109,83 +130,6 @@ impl App {
         if cfg.dj.folder.is_empty() {
             ui.add_space(4.0);
             ui.label(RichText::new("Works with MP3, FLAC, WAV, M4A, AAC and OGG files. Your files are only read, never changed. Songs bought from most shops work. Downloads inside Spotify and other streaming apps are locked, so they can't be used.").color(MUTED));
-        }
-    }
-
-    fn jellyfin_picker(&mut self, ui: &mut Ui, cfg: &mut Config) {
-        if !self.jellyfin_connect(ui, cfg) {
-            return;
-        }
-        let j = &mut cfg.dj.jellyfin;
-        ui.add_space(6.0);
-        let (lists, looking) = {
-            let st = lock(&self.shared.jellyfin);
-            // Copied only while the list is open, because it can be long.
-            (if self.choosing { st.lists.clone() } else { None }, st.looking)
-        };
-        ui.horizontal(|ui| {
-            let text = if self.choosing { "Close the list" } else if j.chosen.is_some() { "Change music" } else { "Choose music" };
-            if ui.add(Button::new(text).min_size(vec2(0.0, 34.0))).clicked() {
-                self.choosing = !self.choosing;
-                if self.choosing {
-                    jellyfin::look(&self.shared, j);
-                }
-            }
-            match &j.chosen {
-                Some(c) => {
-                    ui.add(Label::new(&c.name).truncate());
-                    if c.kind == jellyfin::Kind::Everything {
-                        ui.label(RichText::new(format!("up to {} songs at a time", jellyfin::SOME)).color(MUTED));
-                        if ui.button("Pick others").on_hover_text("Takes a different set of songs from your library").clicked() {
-                            j.pick = j.pick.wrapping_add(1);
-                        }
-                    }
-                }
-                None => {
-                    ui.label(RichText::new("A playlist, an album or your whole library").color(MUTED));
-                }
-            }
-        });
-        if !self.choosing {
-            return;
-        }
-        ui.add_space(6.0);
-        match lists {
-            Some(Ok(all)) => {
-                ui.add(TextEdit::singleline(&mut self.finding).background_color(CONTROL).hint_text("Find").desired_width(280.0).margin(Margin::symmetric(8, 8)));
-                ui.add_space(6.0);
-                let words = self.finding.to_lowercase();
-                let found: Vec<_> = all.iter().filter(|c| c.name.to_lowercase().contains(words.trim())).collect();
-                if found.is_empty() {
-                    ui.label(RichText::new("Nothing has that name").color(MUTED));
-                }
-                ScrollArea::vertical().id_salt("jellyfin lists").max_height(240.0).auto_shrink([false, true]).show_rows(ui, 30.0, found.len(), |ui, rows| {
-                    for c in &found[rows] {
-                        ui.horizontal(|ui| {
-                            ui.set_height(30.0);
-                            let kind = match c.kind {
-                                jellyfin::Kind::Everything => "Everything",
-                                jellyfin::Kind::Playlist => "Playlist",
-                                jellyfin::Kind::Album => "Album",
-                            };
-                            ui.allocate_ui_with_layout(vec2(84.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
-                                ui.set_min_width(84.0);
-                                ui.label(RichText::new(kind).color(MUTED));
-                            });
-                            if ui.add(Button::selectable(j.chosen.as_ref() == Some(*c), &c.name).truncate()).clicked() {
-                                j.chosen = Some((*c).clone());
-                                self.choosing = false;
-                            }
-                        });
-                    }
-                });
-            }
-            Some(Err(e)) if !looking => {
-                ui.label(RichText::new(e).color(WARN));
-            }
-            _ => {
-                ui.label(RichText::new("Looking through your library").color(MUTED));
-            }
         }
     }
 

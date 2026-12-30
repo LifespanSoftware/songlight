@@ -66,6 +66,16 @@ pub enum Place {
     Jellyfin(jellyfin::Song),
 }
 
+impl Place {
+    /// Names the song, wherever it is in the list.
+    pub fn key(&self) -> String {
+        match self {
+            Place::File(p) => p.to_string_lossy().into(),
+            Place::Jellyfin(s) => s.id.clone(),
+        }
+    }
+}
+
 /// One song.
 #[derive(Clone)]
 pub struct Entry {
@@ -73,6 +83,8 @@ pub struct Entry {
     pub title: String,
     pub artist: String,
     pub state: Listened,
+    /// Taken out while the mix was on. It keeps its place, because others are known by theirs.
+    pub gone: bool,
 }
 
 #[derive(Clone)]
@@ -100,6 +112,8 @@ pub enum Ask {
     Look,
     /// Play the tag with this id now, or stop it if it's playing. The first if there's no id.
     Say(Option<String>),
+    /// Play the song with this key next.
+    Next(String),
 }
 
 /// Everything the window shows.
@@ -120,6 +134,12 @@ pub struct Dj {
     /// Songs played, oldest first.
     pub played: Vec<usize>,
     pub next: Option<usize>,
+    /// Keys of songs someone asked for, soonest first.
+    pub wanted: Vec<String>,
+    /// The next song is one of those.
+    next_wanted: bool,
+    /// The soonest of `wanted` should go before even that.
+    sooner: bool,
     pub blending: Option<f32>,
     pub now: Option<usize>,
     /// The tag that is playing.
@@ -140,6 +160,8 @@ pub struct View {
     pub paused: bool,
     pub playing: bool,
     pub can_start: bool,
+    /// Spotify is playing, so nothing else may.
+    pub blocked: bool,
     pub about: String,
     pub warn: bool,
     /// Title and artist of the next song.
@@ -170,6 +192,8 @@ impl Dj {
         } else if heard < all {
             let start = if ready >= 2 && !self.on { ". You can start now, and more songs join as they're ready" } else { "" };
             (format!("Listening to your songs: {heard} of {all} done{start}"), false)
+        } else if ready < 2 && self.on {
+            ("Add more songs to keep the mix going".into(), false)
         } else if ready < 2 {
             ("At least two songs are needed".into(), true)
         } else {
@@ -188,6 +212,7 @@ impl Dj {
             on: self.on,
             paused: self.paused,
             playing: self.now.is_some(),
+            blocked: spotify,
             can_start: !self.on && ready >= 2 && !spotify,
             about,
             warn,
@@ -201,10 +226,24 @@ impl Dj {
 
     /// How many songs have been listened to, and how many there are.
     pub fn progress(&self) -> (usize, usize) {
-        (self.songs.iter().filter(|s| !matches!(s.state, Listened::NotYet)).count(), self.songs.len())
+        let here = || self.songs.iter().filter(|s| !s.gone);
+        (here().filter(|s| !matches!(s.state, Listened::NotYet)).count(), here().count())
     }
     pub fn ready(&self) -> usize {
-        self.songs.iter().filter(|s| s.facts().is_some()).count()
+        self.songs.iter().filter(|s| !s.gone && s.facts().is_some()).count()
+    }
+    fn place_of(&self, key: &str) -> Option<usize> {
+        self.songs.iter().position(|s| !s.gone && s.place.key() == key)
+    }
+
+    /// Changes the list without losing anyone's place in it.
+    fn change(&mut self, songs: Vec<Entry>) {
+        let mut new: BTreeMap<String, usize> = songs.iter().enumerate().map(|(i, s)| (s.place.key(), i)).collect();
+        for s in &mut self.songs {
+            s.gone = new.remove(&s.place.key()).is_none();
+        }
+        let fresh: std::collections::BTreeSet<usize> = new.into_values().collect();
+        self.songs.extend(songs.into_iter().enumerate().filter(|(i, _)| fresh.contains(i)).map(|(_, s)| s));
     }
 
     /// Seconds before the next blend starts.
@@ -373,7 +412,7 @@ fn find(cfg: &Settings, stop: &dyn Fn() -> bool) -> Result<Vec<Entry>, String> {
     if cfg.source().is_empty() {
         return Ok(vec![]);
     }
-    let new = |title: String, artist: String, place| Entry { place, title, artist, state: Listened::NotYet };
+    let new = |title: String, artist: String, place| Entry { place, title, artist, state: Listened::NotYet, gone: false };
     Ok(match cfg.from {
         From::Folder => {
             let name = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().into();
@@ -394,7 +433,10 @@ fn listen_with(shared: Arc<Shared>, kept: &Path) {
     while !shared.stopping() {
         let job = {
             let d = lock(&shared.dj);
-            d.songs.iter().position(|s| matches!(s.state, Listened::NotYet)).map(|i| (d.folder, i, d.songs[i].place.clone()))
+            let new = |i: &usize| !d.songs[*i].gone && matches!(d.songs[*i].state, Listened::NotYet);
+            // Songs someone is waiting for go first.
+            let wanted = d.wanted.iter().filter_map(|k| d.place_of(k)).find(new);
+            wanted.or_else(|| (0..d.songs.len()).find(new)).map(|i| (d.folder, i, d.songs[i].place.clone()))
         };
         let Some((folder, i, place)) = job else {
             if unsaved > 0 {
@@ -470,14 +512,29 @@ pub fn run(shared: Arc<Shared>) {
     let (mut seed, mut skip) = (0u64, false);
     let mut bad = 0;
     let mut others = tag::Changes::default();
+    // A new list on its way, and when to try again if it doesn't come.
+    let mut coming: Option<std::sync::mpsc::Receiver<Result<Vec<Entry>, String>>> = None;
+    let mut again: Option<Instant> = None;
     while !shared.stopping() {
         std::thread::sleep(Duration::from_millis(20));
-        let cfg = lock(&shared.cfg).dj.clone();
+        // In this order, because the window changes the songs before it asks for one of them.
         let asks = std::mem::take(&mut lock(&shared.dj).asks);
-        if source.as_ref() != Some(&cfg.source()) || asks.contains(&Ask::Look) {
-            // Give up the set when the songs change, because the list does too.
+        let cfg = lock(&shared.cfg).dj.clone();
+        let changed = source.as_ref() != Some(&cfg.source()) || again.is_some_and(|t| t.elapsed() > Duration::from_secs(5));
+        if changed && lock(&shared.dj).on && !asks.contains(&Ask::Look) {
+            // Keep playing while the new list is fetched.
+            let (to, from) = std::sync::mpsc::channel();
+            let (shared, cfg) = (shared.clone(), cfg.clone());
+            (source, coming, again) = (Some(cfg.source()), Some(from), None);
+            std::thread::spawn(move || {
+                let stop = || shared.stopping() || lock(&shared.cfg).dj.source() != cfg.source();
+                let _ = to.send(find(&cfg, &stop));
+            });
+        } else if changed || asks.contains(&Ask::Look) {
+            (coming, again) = (None, None);
+            // Start afresh, because nothing is playing or someone asked to.
             *lock(&mixer) = Mixer::default();
-            let fresh = |d: &Dj, songs, finding| Dj { songs, finding, folder: d.folder + 1, lights: Lights { audio: d.lights.audio.clone(), ..Default::default() }, ..Default::default() };
+            let fresh = |d: &Dj, songs, finding| Dj { songs, finding, folder: d.folder + 1, wanted: vec![], lights: Lights { audio: d.lights.audio.clone(), ..Default::default() }, ..Default::default() };
             {
                 let mut d = lock(&shared.dj);
                 *d = fresh(&d, vec![], true);
@@ -485,7 +542,10 @@ pub fn run(shared: Arc<Shared>) {
             let changed = || shared.stopping() || lock(&shared.cfg).dj.source() != cfg.source();
             let found = find(&cfg, &changed);
             let mut d = lock(&shared.dj);
+            // Anything pressed since still counts, now that the songs are here.
+            let since = std::mem::take(&mut d.asks);
             *d = fresh(&d, vec![], false);
+            d.asks = asks.into_iter().chain(since).filter(|a| *a != Ask::Look).collect();
             match found {
                 Ok(songs) => d.songs = songs,
                 Err(e) => d.problem = e,
@@ -494,11 +554,25 @@ pub fn run(shared: Arc<Shared>) {
             speakers = None;
             continue;
         }
+        if let Some(found) = coming.as_ref().and_then(|c| c.try_recv().ok()) {
+            coming = None;
+            let mut d = lock(&shared.dj);
+            match found {
+                Ok(songs) => {
+                    d.change(songs);
+                    d.away.clear();
+                }
+                Err(e) => {
+                    d.away = e;
+                    again = Some(Instant::now());
+                }
+            }
+        }
         for ask in asks {
             let mut d = lock(&shared.dj);
             match ask {
                 Ask::Start if !d.on => {
-                    (d.on, d.played, d.next) = (true, vec![], None);
+                    (d.on, d.played, d.next, d.next_wanted) = (true, vec![], None, false);
                     d.paused = false;
                     d.problem.clear();
                     *lock(&mixer) = Mixer::default();
@@ -511,12 +585,18 @@ pub fn run(shared: Arc<Shared>) {
                 }
                 Ask::Stop => {
                     (d.on, d.paused) = (false, false);
+                    d.wanted.clear();
                     lock(&mixer).stop();
                 }
                 Ask::Skip => {
                     skip = true;
                     d.paused = false;
                     lock(&mixer).paused = false;
+                }
+                Ask::Next(key) => {
+                    d.wanted.retain(|k| *k != key);
+                    d.wanted.insert(0, key);
+                    d.sooner = true;
                 }
                 Ask::Say(which) => {
                     drop(d);
@@ -560,14 +640,47 @@ pub fn run(shared: Arc<Shared>) {
         }
 
         // Keep the window and lights up to date.
-        let (heard, has_next, until, finished) = {
+        let owed = {
+            let mut d = lock(&shared.dj);
+            if coming.is_none() && again.is_none() {
+                // Forget any that can't be played, or that is playing now.
+                let ok = |k: &String| d.place_of(k).is_some_and(|i| Some(i) != d.now && !matches!(d.songs[i].state, Listened::No(_)));
+                let keep: Vec<String> = d.wanted.iter().filter(|k| ok(k)).cloned().collect();
+                d.wanted = keep;
+            }
+            // One that is waiting in the mix already needs no more doing.
+            if let Some(n) = d.next.filter(|_| lock(&mixer).has_next()) {
+                let key = d.songs[n].place.key();
+                if d.wanted.first() == Some(&key) {
+                    d.wanted.remove(0);
+                    (d.next_wanted, d.sooner) = (true, false);
+                }
+            }
+            // Something better than the song that was going to be next.
+            let first = d.wanted.first().and_then(|k| d.place_of(k)).filter(|i| d.songs[*i].facts().is_some());
+            if let Some(n) = d.next.filter(|n| Some(*n) != d.now) {
+                if (first.is_some_and(|f| f != n) && (d.sooner || !d.next_wanted) || d.songs[n].gone) && lock(&mixer).take_back() {
+                    if d.played.last() == Some(&n) {
+                        d.played.pop();
+                    }
+                    if std::mem::take(&mut d.next_wanted) && !d.songs[n].gone {
+                        let key = d.songs[n].place.key();
+                        let at = d.wanted.len().min(1);
+                        d.wanted.insert(at, key);
+                    }
+                    d.next = None;
+                }
+            }
+            !d.wanted.is_empty() && (d.sooner || !d.next_wanted)
+        };
+        let (heard, has_next, until, left, finished) = {
             let mut m = lock(&mixer);
             m.volume = cfg.volume.clamp(0.0, 1.0);
             let finished = m.take_finished();
-            if skip && m.skip() {
+            if skip && !owed && m.skip() {
                 skip = false;
             }
-            (m.heard.filter(|_| m.playing().is_some()), m.has_next(), m.until_blend(), finished)
+            (m.heard.filter(|_| m.playing().is_some()), m.has_next(), m.until_blend(), m.left(), finished)
         };
         // Freeing a whole song takes a moment, so it happens away from the speakers.
         drop(finished);
@@ -578,10 +691,16 @@ pub fn run(shared: Arc<Shared>) {
             d.lights.heard = heard;
             d.until = until;
             if !has_next && busy {
-                d.next = None;
+                (d.next, d.next_wanted) = (None, false);
             }
         }
         if !on || has_next || speakers.is_none() || wait.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+            continue;
+        }
+
+        // The old list has nothing to do with what was just chosen, if there is time to wait.
+        let hurry = left.is_none_or(|s| s < 25.0);
+        if coming.is_some() && !(hurry && busy) {
             continue;
         }
 
@@ -589,24 +708,30 @@ pub fn run(shared: Arc<Shared>) {
         wait = None;
         let (i, place, facts, d_folder) = {
             let mut d = lock(&shared.dj);
-            let songs: Vec<_> = d.songs.iter().map(|s| s.facts().map(|f| plan::Choice { facts: f, artist: &s.artist })).collect();
+            let wanted = d.wanted.first().and_then(|k| d.place_of(k));
+            let heard = wanted.filter(|i| d.songs[*i].facts().is_some());
+            // It's still being listened to.
+            if wanted.is_some() && heard.is_none() && !(hurry && busy) {
+                continue;
+            }
+            let songs: Vec<_> = d.songs.iter().map(|s| s.facts().filter(|_| !s.gone).map(|f| plan::Choice { facts: f, artist: &s.artist })).collect();
             let minutes = began.elapsed().as_secs_f32() / 60.0;
             let turn = d.played.len() as u64;
-            let picked = plan::next(&songs, &d.played, cfg.style, minutes, |i| chance(seed ^ turn, i as u64));
+            let picked = heard.or_else(|| plan::next(&songs, &d.played, cfg.style, minutes, |i| chance(seed ^ turn, i as u64)));
             let Some(i) = picked else {
-                let waiting = d.songs.iter().any(|s| matches!(s.state, Listened::NotYet));
+                let waiting = d.songs.iter().any(|s| !s.gone && matches!(s.state, Listened::NotYet));
                 if !busy && !waiting {
                     d.on = false;
                     d.problem = if d.played.is_empty() { "There are no songs here that can be mixed".into() } else { String::new() };
                 }
                 continue;
             };
-            d.next = Some(i);
+            (d.next, d.next_wanted) = (Some(i), heard.is_some());
             (i, d.songs[i].place.clone(), d.songs[i].facts().unwrap().clone(), d.folder)
         };
         let stop = || {
             let d = lock(&shared.dj);
-            shared.stopping() || !d.on || lock(&shared.cfg).dj.source() != cfg.source() || d.asks.contains(&Ask::Stop) || d.asks.contains(&Ask::Look)
+            shared.stopping() || !d.on || lock(&shared.cfg).dj.source() != cfg.source() || d.asks.iter().any(|a| matches!(a, Ask::Stop | Ask::Look | Ask::Next(_)))
         };
         match read(&shared, &place, &stop) {
             Ok((song, mut tags)) => {
@@ -624,6 +749,9 @@ pub fn run(shared: Arc<Shared>) {
                 d.tracks.insert(i, track);
                 d.away.clear();
                 d.played.push(i);
+                let key = d.songs[i].place.key();
+                d.wanted.retain(|k| *k != key);
+                d.sooner = false;
                 let mut m = lock(&mixer);
                 m.queue(Deck::new(i, Arc::new(song), facts), cfg.style.blend(), false);
             }
@@ -802,6 +930,21 @@ pub mod tests {
     }
 
     #[test]
+    fn the_list_can_change_without_losing_places() {
+        let entry = |id: &str| Entry { place: Place::File(id.into()), title: id.into(), artist: String::new(), state: Listened::NotYet, gone: false };
+        let list = |ids: &[&str]| ids.iter().map(|i| entry(i)).collect::<Vec<_>>();
+        let mut d = Dj { songs: list(&["a", "b"]), ..Default::default() };
+        d.songs[1].state = Listened::No("x".into());
+        d.change(list(&["c", "b"]));
+        let seen = |d: &Dj| d.songs.iter().map(|s| (s.title.clone(), s.gone)).collect::<Vec<_>>();
+        let want = |v: &[(&str, bool)]| v.iter().map(|(t, g)| (t.to_string(), *g)).collect::<Vec<_>>();
+        assert_eq!(seen(&d), want(&[("a", true), ("b", false), ("c", false)]));
+        assert_eq!((d.progress(), d.place_of("a"), d.place_of("c")), ((1, 2), None, Some(2)));
+        d.change(list(&["a"]));
+        assert_eq!(seen(&d), want(&[("a", false), ("b", true), ("c", true)]));
+    }
+
+    #[test]
     fn two_songs_blend_in_step_and_never_crackle() {
         let (a, b) = (Arc::new(made_up(128.0, 0.31, 44100, 110.0)), Arc::new(made_up(124.0, 0.7, 48000, 130.8)));
         let mut m = Mixer::default();
@@ -844,6 +987,9 @@ pub mod tests {
         assert!(!m.skip(), "nothing to skip to");
         m.queue(deck(0, &a), 32, false);
         play(&mut m, 10.0);
+        assert!(!m.take_back(), "nothing is waiting");
+        m.queue(deck(2, &b), 32, false);
+        assert!(m.take_back() && !m.has_next() && m.left().is_some_and(|s| s > 60.0));
         m.queue(deck(1, &b), 32, false);
         assert!(m.skip());
         m.paused = true;
@@ -975,7 +1121,7 @@ pub mod tests {
     fn a_whole_set_from_a_folder() {
         let dir = std::env::temp_dir().join(format!("songlight-dj-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("more")).unwrap();
-        for (name, bpm) in [("One - First.wav", 126.0), ("more/Two - Second.wav", 128.0)] {
+        for (name, bpm) in [("One - First.wav", 126.0), ("more/Two - Second.wav", 128.0), ("Three - Third.wav", 127.0), ("Four - Fourth.wav", 125.0)] {
             let song = made_up(bpm, 0.2, 22050, 110.0);
             let data: Vec<u8> = song.frames.iter().flat_map(|f| f[0].to_le_bytes()).collect();
             let mut b = b"RIFF".to_vec();
@@ -1001,23 +1147,34 @@ pub mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
-        wait("listening", &|d| d.progress() == (3, 3));
-        assert_eq!(lock(&shared.dj).ready(), 2);
+        wait("listening", &|d| d.progress() == (5, 5));
+        assert_eq!(lock(&shared.dj).ready(), 4);
         lock(&shared.dj).asks.push(Ask::Start);
         wait("the first song", &|d| d.now.is_some() && d.until_blend().is_some());
         let first = lock(&shared.dj).now;
         let (m, a) = shared.now();
-        assert!(["First", "Second"].contains(&m.track.unwrap().title.as_str()));
-        assert!(a.bpm.is_some_and(|b| (125.0..129.0).contains(&b)));
+        assert!(["First", "Second", "Third", "Fourth"].contains(&m.track.unwrap().title.as_str()));
+        assert!(a.bpm.is_some_and(|b| (124.0..129.0).contains(&b)));
+        // Two songs asked for, one after the other. The last goes first, then the other.
+        let others: Vec<(usize, String)> = lock(&shared.dj).songs.iter().enumerate().filter(|(i, s)| Some(*i) != first && s.facts().is_some()).map(|(i, s)| (i, s.place.key())).collect();
+        for (i, key) in &others[..2] {
+            lock(&shared.dj).asks.push(Ask::Next(key.clone()));
+            wait("the one asked for", &|d| d.next == Some(*i) && d.until_blend().is_some());
+        }
         lock(&shared.dj).asks.push(Ask::Skip);
-        wait("the blend", &|d| d.now.is_some() && d.now != first);
+        wait("the last one asked for", &|d| d.now == Some(others[1].0));
+        wait("the first one asked for", &|d| d.next == Some(others[0].0) && d.until_blend().is_some());
+        // Other music takes over from it, and the song that is playing carries on.
+        let more = dir.join("more").to_string_lossy().to_string();
+        lock(&shared.cfg).dj.folder = more;
+        wait("the new list", &|d| d.progress().1 == 1 && d.now == Some(others[1].0) && d.next != Some(others[0].0));
         lock(&shared.dj).asks.push(Ask::Stop);
         wait("the end", &|d| d.now.is_none() && !d.on);
         shared.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         for t in threads {
             t.join().unwrap();
         }
-        assert_eq!(Memory::load(&dir.join("songs.json")).songs.len(), 2, "not listened to again next time");
+        assert_eq!(Memory::load(&dir.join("songs.json")).songs.len(), 4, "not listened to again next time");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
