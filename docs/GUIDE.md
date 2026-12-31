@@ -114,9 +114,9 @@ Work the lights from an Android phone on the same Wi-Fi.
 
 ### Get the app
 
-On the PC, open **Phone** and point your phone's camera at the code. Open the file it downloads. Android asks you to allow installs from your browser the first time. The app needs Android 8 or later. There is no iPhone app.
+On the PC, open **Phone** and point your phone's camera at the code. It opens [songlight.tavvi.app/download](https://songlight.tavvi.app/download), which always has the newest version. Press **Download for Android**, then open the file. Android asks you to allow installs from your browser the first time. The app needs Android 8 or later. There is no iPhone app.
 
-![The Phone page, with a pairing code and the code that downloads the app](images/phone.webp)
+![The Phone page, with the code that opens the download page](images/phone.webp)
 
 ### Pair it
 
@@ -165,3 +165,31 @@ Plug a TV or projector into the PC, then open **Settings**, **Second screen** to
 ### Control Jellyfin players
 
 On **Jellyfin**, connect to your own server with a short code. You can then find and play music on any Jellyfin player signed in as you, such as a TV or a browser. The lights only follow music that plays through this PC.
+
+## When something goes wrong
+
+SongLight keeps a list of errors on your PC, phone or SongLight Box. Send it to Lifespan Software, who make SongLight, and it helps them find and fix the problem.
+
+### Send an error report
+
+1. On the PC, open **About** and press **Report a problem**. In the Android app, it's under **About** at the bottom. On a SongLight Box, it's under **Errors** on the setup page.
+2. Say what you were doing, if you can. Add your email address if you'd like a reply.
+3. Read what will be sent, then press **Send to Lifespan Software**.
+
+You get a reference number. Keep it if you want to ask about the report later. If it can't be sent, press **Copy** on the PC and paste it into [Contact us](https://songlight.tavvi.app/contact).
+
+![The Errors part of About, showing the report before it's sent](images/errors.webp)
+
+### What's in the list
+
+Each line has the time (in UTC), the part of SongLight and what went wrong. The same error again adds to its count. A report also has SongLight's version, your Windows, Android or box system version, and how the lights are connected.
+
+Passwords, sign-in codes, email addresses, network addresses and your Windows user name are taken out before a line is written down. On the PC, an error may name a music file that wouldn't open. See the [privacy policy](https://songlight.tavvi.app/privacy).
+
+### What happens to a report
+
+Nothing is sent unless you press the button. Reports are checked for faults in SongLight, and a person approves every fix before it goes into a new version.
+
+### Find or clear the list
+
+On Windows the list is a text file, `%APPDATA%\SongLight\errors.log`. On a SongLight Box it's `errors.log`, beside its settings. It keeps the newest 150 errors. **Clear the list** empties it.

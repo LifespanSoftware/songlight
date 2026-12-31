@@ -96,4 +96,9 @@ pc_says 'song Some\("Second .* playing false' "pauses this phone's own player"
 adb shell cmd statusbar expand-notifications; sleep 2; shot 5-notification; adb shell cmd statusbar collapse; sleep 1
 tap Blackout || true
 pc_says 'blackout true' "blacks out"
+for _ in 1 2 3 4 5 6; do adb shell input swipe 500 1900 500 300 200; done; sleep 1
+tap "Report a problem"
+sleep 1; shot 6-report
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb exec-out cat /sdcard/ui.xml | grep -q "SongLight error report" || fail "shows the error report before it's sent"
+echo "ok    shows the error report before it's sent"
 adb logcat -d -s AndroidRuntime:E | grep -q "Process: $app" && fail "the app crashed" || echo "ok    no crashes"

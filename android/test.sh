@@ -3,7 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
-javac -d "$out" android/src/com/lifespansoftware/songlight/{Crypto,Link,Envelope}.java android/test/LinkTest.java
+javac -d "$out" android/src/com/lifespansoftware/songlight/{Crypto,Link,Envelope,Errors}.java android/test/{LinkTest,ErrorsTest}.java
+java -cp "$out" com.lifespansoftware.songlight.ErrorsTest 2> "$out/crash.log"
 cargo build -q --example headless
 ./target/debug/examples/headless > "$out/pc.log" & pc=$!
 trap 'kill $pc; rm -rf "$out"' EXIT

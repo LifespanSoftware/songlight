@@ -370,7 +370,8 @@ impl Config {
         let Ok(text) = std::fs::read_to_string(&path) else { return Config::default() };
         match serde_json::from_str::<Config>(&text) {
             Ok(c) => c.cleaned(),
-            Err(_) => {
+            Err(e) => {
+                crate::report::note("Settings", &format!("Settings could not be read, so they started again ({e})"));
                 // Keep the unreadable file so nothing is lost.
                 let _ = std::fs::rename(&path, path.with_extension("broken.json"));
                 Config::default()

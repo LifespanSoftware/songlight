@@ -18,7 +18,7 @@ pub struct Request<'a> {
 
 #[cfg(not(windows))]
 pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result<u32, String> {
-    // Only for development, so curl will do.
+    // SongLight Box only uses this to send an error report, and its installer adds curl.
     let mut c = std::process::Command::new("curl");
     c.args(["-sS", "--max-time", "60", "--noproxy", "localhost,127.0.0.1", "-X", r.method, "--data-binary", "@-", "-w", "%{stderr}%{http_code}", r.url]);
     for h in r.headers {
@@ -30,7 +30,7 @@ pub fn fetch(r: &Request, to: &mut dyn Write, stop: &dyn Fn() -> bool) -> Result
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let status = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() || out.stdout.len() as u64 > r.limit {
-        return Err(format!("Could not reach {} ({})", r.who, status.trim()));
+        return Err(format!("Could not reach {} ({})", r.who, status.trim().trim_end_matches("000").trim_end()));
     }
     to.write_all(&out.stdout).map_err(|e| e.to_string())?;
     status.trim().parse().map_err(|_| "No answer".into())

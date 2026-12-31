@@ -36,6 +36,7 @@ fn main() {
         },
         _ => return eprintln!("Usage: songlight-box [--port 80 | --wifi | reset-pin | version | licences]"),
     };
+    songlight::report::catch_crashes();
     stop_politely();
     let shared = Shared::new(Config::load());
     println!("SongLight Box {} has started", env!("CARGO_PKG_VERSION"));

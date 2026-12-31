@@ -3,6 +3,7 @@ use crate::devices::Port;
 use crate::guard::{valid_pin, Door, Lock};
 use crate::model::{Config, Light, OutputKind, PRESETS};
 use crate::remote::{self, crypto};
+use crate::report::{self, Phase};
 use crate::{dmx, lock, Shared};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -83,7 +84,7 @@ fn serve(shared: &Arc<Shared>, site: &Arc<Site>, l: TcpListener) {
     }
 }
 
-fn talk(shared: &Shared, site: &Site, mut s: TcpStream) -> std::io::Result<()> {
+fn talk(shared: &Arc<Shared>, site: &Site, mut s: TcpStream) -> std::io::Result<()> {
     s.set_nonblocking(false)?;
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     s.set_write_timeout(Some(Duration::from_secs(10)))?;
@@ -171,7 +172,7 @@ impl Site {
     }
 }
 
-fn reply(shared: &Shared, site: &Site, r: &Request) -> Answer {
+fn reply(shared: &Arc<Shared>, site: &Site, r: &Request) -> Answer {
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/") => answer("200 OK", "text/html", PAGE),
         ("GET", "/licences") => answer("200 OK", "text/plain", LICENCES),
@@ -220,10 +221,16 @@ enum Do {
     Code,
     Unpair { id: String },
     Look,
+    /// Shows what an error report would say. Nothing is sent.
+    Report { doing: String, reply: String },
+    /// Sends the report just shown.
+    Send { text: String },
+    /// Empties the list of errors.
+    Forget,
     Join { name: String, password: String, #[serde(default)] hidden: bool },
 }
 
-fn act(shared: &Shared, site: &Site, cookie: &str, d: Do) -> Answer {
+fn act(shared: &Arc<Shared>, site: &Site, cookie: &str, d: Do) -> Answer {
     let ok = || answer("200 OK", "application/json", "{}");
     if let Do::Open { pin } = &d {
         let locked = lock(&shared.cfg).lock.clone();
@@ -313,6 +320,22 @@ fn act(shared: &Shared, site: &Site, cookie: &str, d: Do) -> Answer {
                 (w.busy, w.ask) = (w.on, w.on.then_some(super::wifi::Ask::Look));
             }
         }
+        Do::Report { doing, reply } => {
+            let mut p = lock(&shared.report);
+            if *p != Phase::Sending {
+                *p = Phase::Idle;
+            }
+            drop(p);
+            let text = report::text(&lock(&shared.cfg).clone(), &doing, &reply);
+            return answer("200 OK", "application/json", json!({ "text": text }).to_string());
+        }
+        Do::Send { text } => {
+            if !text.starts_with("SongLight error report\n") || text.len() > 20_000 {
+                return wrong("That report is too long. Shorten what you typed.");
+            }
+            report::send(shared, text);
+        }
+        Do::Forget => report::clear(),
         Do::Join { name, password, hidden } => {
             if name.is_empty() || name.len() > 32 || name.starts_with('-') || name.contains(char::is_control) {
                 return wrong("Choose your Wi-Fi first.");
@@ -341,6 +364,12 @@ fn state(shared: &Shared) -> Value {
     let (wifi, pc) = {
         let h = lock(&shared.host);
         (h.wifi.clone(), h.from_pc().is_some())
+    };
+    let report = match &*lock(&shared.report) {
+        Phase::Idle => json!({}),
+        Phase::Sending => json!({ "busy": true }),
+        Phase::Sent(r) => json!({ "sent": r }),
+        Phase::Failed(e) => json!({ "problem": e }),
     };
     let r = lock(&shared.remote);
     let serial = matches!(cfg.output.kind, OutputKind::OpenDmx | OutputKind::DmxPro);
@@ -371,6 +400,7 @@ fn state(shared: &Shared) -> Value {
         "setUp": cfg.set_up, "lights": lights, "kinds": PRESETS.iter().map(|p| (p.0, p.1.len())).collect::<Vec<_>>(),
         "code": r.code.as_ref().map(|c| json!({ "digits": c.digits, "left": c.seconds_left() })), "note": r.note,
         "problem": r.problem, "phones": phones, "wifi": wifi,
+        "errors": report::count(), "report": report,
     })
 }
 
@@ -378,11 +408,11 @@ fn state(shared: &Shared) -> Value {
 mod tests {
     use super::*;
 
-    fn post(shared: &Shared, site: &Site, cookie: &str, body: Value) -> Answer {
+    fn post(shared: &Arc<Shared>, site: &Site, cookie: &str, body: Value) -> Answer {
         let r = Request { method: "POST".into(), path: "/do".into(), cookie: cookie.into(), ours: true, body: body.to_string().into(), ..Default::default() };
         reply(shared, site, &r)
     }
-    fn look(shared: &Shared, site: &Site, cookie: &str) -> Value {
+    fn look(shared: &Arc<Shared>, site: &Site, cookie: &str) -> Value {
         let r = Request { method: "GET".into(), path: "/state".into(), cookie: cookie.into(), ..Default::default() };
         serde_json::from_str(&reply(shared, site, &r).body).unwrap()
     }
@@ -401,7 +431,7 @@ mod tests {
 
         let out = look(&shared, &site, "guess");
         assert_eq!((&out["open"], &out["new"], out.get("lights")), (&json!(false), &json!(false), None));
-        for bad in [json!({ "do": "code" }), json!({ "do": "pin", "pin": "1111" }), json!({ "do": "row", "count": 2, "kind": 0 })] {
+        for bad in [json!({ "do": "code" }), json!({ "do": "pin", "pin": "1111" }), json!({ "do": "report", "doing": "", "reply": "" }), json!({ "do": "send", "text": "x" }), json!({ "do": "row", "count": 2, "kind": 0 })] {
             assert!(post(&shared, &site, "guess", bad).status.starts_with("403"));
         }
         assert!(lock(&shared.remote).code.is_none());
@@ -470,5 +500,18 @@ mod tests {
         for bad in ["", "evil.example", "songlight.local.evil.example", "192.168.1.9.evil.example"] {
             assert!(!known_host(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_report_is_shown_before_it_is_sent() {
+        let (shared, site) = (Shared::new(Config::default()), Site::default());
+        let c = cookie(&post(&shared, &site, "", json!({ "do": "open", "pin": "2468" })));
+        let a: Value = serde_json::from_str(&post(&shared, &site, &c, json!({ "do": "report", "doing": "Plugged it in", "reply": "" })).body).unwrap();
+        assert!(a["text"].as_str().unwrap().contains("\nWhat happened: Plugged it in\n"));
+        assert_eq!(*lock(&shared.report), Phase::Idle, "looking sends nothing");
+        // Only a report can be sent from here.
+        assert!(post(&shared, &site, &c, json!({ "do": "send", "text": "hello" })).status.starts_with("400"));
+        *lock(&shared.report) = Phase::Sent("LS-1".into());
+        assert_eq!(look(&shared, &site, &c)["report"], json!({ "sent": "LS-1" }));
     }
 }

@@ -55,6 +55,7 @@ pub fn run(shared: Arc<Shared>, web_port: u16, own_wifi: bool) {
     start(crate::devices::run);
     start(|s| listen(s, ARTNET));
     start(web::run);
+    start(crate::report::watch);
     if own_wifi {
         start(wifi::run);
     }
@@ -71,7 +72,11 @@ pub fn run(shared: Arc<Shared>, web_port: u16, own_wifi: bool) {
         if cfg != saved {
             match cfg.save() {
                 Ok(()) => saved = cfg,
-                Err(e) => eprintln!("Settings could not be saved ({e})"),
+                Err(e) => {
+                    let e = format!("Settings could not be saved ({e})");
+                    eprintln!("{e}");
+                    crate::report::note("Settings", &e);
+                }
             }
         }
     }
@@ -115,6 +120,7 @@ fn listen(shared: Arc<Shared>, port: u16) {
             }
             Err(e) if !told => {
                 eprintln!("A PC can't run these lights, because something else is using Art-Net here ({e})");
+                crate::report::note("Art-Net", &format!("A PC can't run these lights ({e})"));
                 told = true;
             }
             Err(_) => {}
