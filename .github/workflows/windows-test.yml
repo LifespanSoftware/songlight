@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/**']
-    paths: ['src/screen/**', 'tests/**', '.github/workflows/windows-test.yml']
+    paths: ['src/screen/**', 'src/ui.rs', 'src/ui/**', 'tests/**', '.github/workflows/windows-test.yml']
 
 permissions:
   contents: read
