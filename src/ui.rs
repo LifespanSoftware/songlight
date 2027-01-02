@@ -1,4 +1,6 @@
 mod bar;
+#[cfg(test)]
+mod checks;
 mod dj;
 mod home;
 mod jellyfin;
@@ -73,6 +75,10 @@ impl App {
         style(&cc.egui_ctx);
         bar::darken();
         screen::listen(&cc.egui_ctx, &shared);
+        App::with(shared)
+    }
+
+    fn with(shared: Arc<Shared>) -> Self {
         let saved = lock(&shared.cfg).clone();
         App {
             setup: (!saved.set_up).then(|| setup::Setup::new(&saved)),
@@ -116,6 +122,27 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_millis(33));
+        let cfg = self.draw(ui);
+        if lock(&self.shared.update).restart {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
+        if self.save_check.elapsed() > Duration::from_secs(1) {
+            self.save_check = Instant::now();
+            self.save(&cfg);
+            // Again, because Windows forgets when its theme changes, and new windows need it.
+            bar::darken();
+        }
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        let cfg = lock(&self.shared.cfg).clone();
+        self.save(&cfg);
+    }
+}
+
+impl App {
+    /// The whole window, and the settings after anything pressed in it. Saves nothing.
+    fn draw(&mut self, ui: &mut Ui) -> Config {
         lock(&self.shared.dj).asks.append(&mut self.shelf.then);
         let before = lock(&self.shared.cfg).clone();
         let mut cfg = before.clone();
@@ -135,27 +162,12 @@ impl eframe::App for App {
             self.pages(ui, &mut cfg, &live, &music, &audio);
         }
 
-        if lock(&self.shared.update).restart {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-        }
         if cfg != before {
             *lock(&self.shared.cfg) = cfg.clone();
         }
-        if self.save_check.elapsed() > Duration::from_secs(1) {
-            self.save_check = Instant::now();
-            self.save(&cfg);
-            // Again, because Windows forgets when its theme changes, and new windows need it.
-            bar::darken();
-        }
+        cfg
     }
 
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        let cfg = lock(&self.shared.cfg).clone();
-        self.save(&cfg);
-    }
-}
-
-impl App {
     fn pages(&mut self, ui: &mut Ui, cfg: &mut Config, live: &Live, music: &MusicState, audio: &AudioState) {
         Panel::top("bar")
             .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(20, 12)))
