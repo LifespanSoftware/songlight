@@ -982,8 +982,17 @@ fn channel_editor(ui: &mut Ui, i: usize, l: &mut Light) {
         if l.channels.len() > 1 && ui.button("Remove last").clicked() {
             l.channels.pop();
         }
-        ui.label(RichText::new("Use Fixed for strobe, programs, pan and tilt.").color(MUTED));
+        ui.label(RichText::new("Use Fixed for strobe and programs.").color(MUTED));
     });
+    for (name, has, reach) in [("Pan", Role::Pan, &mut l.reach.pan), ("Tilt", Role::Tilt, &mut l.reach.tilt)] {
+        if l.channels.contains(&has) {
+            ui.horizontal(|ui| {
+                ui.label(format!("{name} limits"));
+                ui.add(DragValue::new(&mut reach[0]).range(0..=255).prefix("from "));
+                ui.add(DragValue::new(&mut reach[1]).range(0..=255).prefix("to "));
+            });
+        }
+    }
 }
 
 const SWATCHES: &[(&str, Rgb)] = &[

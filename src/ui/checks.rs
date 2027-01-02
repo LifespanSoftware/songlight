@@ -271,6 +271,16 @@ fn lights_are_added_tested_and_removed() {
 }
 
 #[test]
+fn moving_head_limits_are_shown_only_for_lights_with_pan_and_tilt() {
+    let mut w = Window::open(SIZES[1], ready());
+    w.go("Settings");
+    assert!(!w.says("Pan limits"), "plain lights have no pan");
+    lock(&w.app.shared.cfg).lights[0].channels = vec![Role::Pan, Role::Tilt, Role::Dimmer, Role::Red, Role::Green, Role::Blue];
+    w.settle();
+    assert!(w.says("Pan limits") && w.says("Tilt limits"));
+}
+
+#[test]
 fn new_people_are_shown_the_guide_once() {
     let mut w = Window::open(SIZES[0], Config::default());
     w.fits("The guide");

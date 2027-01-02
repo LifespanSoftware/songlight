@@ -13,7 +13,6 @@ date. Have an idea? [Open an issue](https://github.com/LifespanSoftware/songligh
 - Library of lights by make and model, so nobody has to type in channel layouts.
 - uDMX adapters.
 - More than one DMX universe.
-- Moving heads: pan and tilt that follow the music, with limits.
 - LED bars and pixel lights, with each section as its own light.
 - Philips Hue, Nanoleaf and WLED alongside DMX.
 - Find sACN boxes on the network automatically, as Art-Net ones are now.

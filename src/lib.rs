@@ -148,7 +148,7 @@ pub fn run_output(shared: Arc<Shared>) {
         let blackout = shared.blackout.load(Ordering::Relaxed);
         let looks = engine.step(dt, &cfg, track.as_ref(), &audio, blackout, test);
         let from_pc = lock(&shared.host).from_pc();
-        let status = sender.send(&cfg.output, &from_pc.unwrap_or_else(|| engine::render(&cfg.lights, &looks)));
+        let status = sender.send(&cfg.output, &from_pc.unwrap_or_else(|| engine::render_aimed(&cfg.lights, &looks, engine.aim())));
         *lock(&shared.live) = Live { looks, effect: engine.current_effect(), output: status };
         if let Some(rest) = frame.checked_sub(start.elapsed()) {
             std::thread::sleep(rest);

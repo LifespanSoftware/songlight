@@ -305,7 +305,7 @@ fn act(shared: &Arc<Shared>, site: &Site, cookie: &str, d: Do) -> Answer {
                     let channels = l.kind.and_then(|k| PRESETS.get(k)).map_or(was.channels.clone(), |p| p.1.to_vec());
                     let name: String = l.name.chars().filter(|c| !c.is_control()).take(40).collect();
                     let name = if name.trim().is_empty() { format!("Light {}", i + 1) } else { name.trim().into() };
-                    Light { name, address: l.address.clamp(1, 512), channels, colour: was.colour }
+                    Light { name, address: l.address.clamp(1, 512), channels, colour: was.colour, reach: was.reach }
                 })
                 .collect();
             cfg.set_up = true;
