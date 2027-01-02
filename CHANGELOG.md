@@ -5,6 +5,12 @@ All notable changes to SongLight are written here. The format follows
 day at most: every change made on the same day goes under that day's version, or
 the next day's if that one is already out.
 
+## [0.1.6] - 2027-01-02
+
+### Added
+
+- Moving heads: give a light Pan and Tilt channels (or pick the new moving head light type) and it points somewhere new on the beat, drifting gently when there is no beat. Set how far it may turn for each light, so it never hits a wall or the ceiling.
+
 ## [0.1.5] - 2026-12-31
 
 ### Changed

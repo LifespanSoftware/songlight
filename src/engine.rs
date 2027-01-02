@@ -62,6 +62,9 @@ pub struct Engine {
     smart: Smart,
     active: Option<Effect>,
     show: shows::Player,
+    /// Where each moving head points now and is heading, 0 to 1 for pan and tilt.
+    aim: Vec<[f32; 2]>,
+    aim_to: Vec<[f32; 2]>,
 }
 
 impl Default for Engine {
@@ -79,6 +82,8 @@ impl Default for Engine {
             smart: Default::default(),
             active: None,
             show: Default::default(),
+            aim: vec![],
+            aim_to: vec![],
         }
     }
 }
@@ -106,6 +111,42 @@ impl Engine {
     /// The effect running now, when in automatic mode.
     pub fn current_effect(&self) -> Option<Effect> {
         self.active
+    }
+
+    /// Where each light points, for moving heads.
+    pub fn aim(&self) -> &[[f32; 2]] {
+        &self.aim
+    }
+
+    /// Heads look somewhere new on each beat, and drift gently when there is none.
+    fn steer(&mut self, dt: f32, cfg: &Config, audio: &AudioState, new_beat: bool, still: bool) {
+        let n = cfg.lights.len();
+        self.aim.resize(n, [0.5; 2]);
+        self.aim_to.resize(n, [0.5; 2]);
+        let playing = audio.working && self.since_beat < 2.5;
+        for i in 0..n {
+            self.aim_to[i] = if still {
+                [0.5; 2]
+            } else if playing {
+                if new_beat {
+                    // Every few beats, and never the same place for neighbours.
+                    let turn = self.beat / if cfg.speed > 0.7 { 1 } else { 2 };
+                    let at = |k: u64| chance(i as u64 + 1, turn * 2 + k);
+                    [0.1 + 0.8 * at(0), 0.2 + 0.7 * at(1)]
+                } else {
+                    self.aim_to[i]
+                }
+            } else {
+                let t = self.phase * 6.0 + i as f32;
+                [0.5 + 0.25 * t.sin(), 0.5 + 0.15 * (t * 0.7).cos()]
+            };
+        }
+        let ease = 1.0 - (-dt / (0.08 + 0.4 * (1.0 - cfg.speed))).exp();
+        for (now, to) in self.aim.iter_mut().zip(&self.aim_to) {
+            for k in 0..2 {
+                now[k] += (to[k] - now[k]) * ease;
+            }
+        }
     }
 
     pub fn step(
@@ -159,6 +200,7 @@ impl Engine {
             let time = if want.level > now.level { level_time.min(0.03) } else { level_time };
             now.level += (want.level - now.level) * ease(time);
         }
+        self.steer(dt, cfg, audio, new_beat, cfg.mode == Mode::Colour || test.is_some() || blackout);
         if blackout {
             // Straight to dark, without waiting for a fade.
             for l in &mut self.looks {
@@ -342,10 +384,22 @@ impl Engine {
     }
 }
 
+/// A place from 0 to 1 between the limits, as a level from 0 to 1.
+fn within(limits: [u8; 2], at: f32) -> f32 {
+    let (lo, hi) = (limits[0].min(limits[1]) as f32, limits[0].max(limits[1]) as f32);
+    (lo + (hi - lo) * at.clamp(0.0, 1.0)) / 255.0
+}
+
 /// Turns looks into the 512 channel values.
 pub fn render(lights: &[Light], looks: &[Look]) -> [u8; 512] {
+    render_aimed(lights, looks, &[])
+}
+
+/// As `render`, with where moving heads point (0 to 1, pan then tilt). Heads without one look straight ahead.
+pub fn render_aimed(lights: &[Light], looks: &[Look], aims: &[[f32; 2]]) -> [u8; 512] {
     let mut out = [0u8; 512];
-    for (light, look) in lights.iter().zip(looks) {
+    for (i, (light, look)) in lights.iter().zip(looks).enumerate() {
+        let aim = aims.get(i).copied().unwrap_or([0.5; 2]);
         let has = |r: Role| light.channels.contains(&r);
         let scale = if has(Role::Dimmer) { 1.0 } else { look.level };
         let [mut r, mut g, mut b] = look.rgb;
@@ -370,6 +424,8 @@ pub fn render(lights: &[Light], looks: &[Look]) -> [u8; 512] {
                 Role::White => white * scale,
                 Role::Amber => amber * scale,
                 Role::Uv => uv * scale,
+                Role::Pan => within(light.reach.pan, aim[0]),
+                Role::Tilt => within(light.reach.tilt, aim[1]),
                 Role::Fixed(v) => *v as f32 / 255.0,
             };
             if let Some(slot) = out.get_mut(light.address as usize - 1 + k) {
@@ -383,6 +439,7 @@ pub fn render(lights: &[Light], looks: &[Look]) -> [u8; 512] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Reach;
 
     fn track() -> Track {
         Track { title: "T".into(), artist: "A".into(), playing: true, palette: vec![[255, 0, 0], [0, 0, 255]], ..Default::default() }
@@ -572,11 +629,39 @@ mod tests {
     #[test]
     fn white_amber_uv_and_the_end_of_the_universe() {
         use Role::*;
-        let light = Light { name: "x".into(), address: 510, channels: vec![Red, Green, Blue, White, Amber, Uv], colour: [0; 3] };
+        let light = Light { name: "x".into(), address: 510, channels: vec![Red, Green, Blue, White, Amber, Uv], colour: [0; 3], reach: Reach::default() };
         let d = render(&[light.clone()], &[Look { rgb: [1.0; 3], level: 1.0 }]);
         assert_eq!(&d[509..], &[0, 0, 0]);
         let d = render(&[Light { address: 1, ..light }], &[Look { rgb: [1.0; 3], level: 0.5 }]);
         assert_eq!(&d[..6], &[0, 0, 0, 128, 0, 0]);
+    }
+
+    #[test]
+    fn moving_heads_follow_the_beat_and_keep_within_their_limits() {
+        use crate::model::Role::*;
+        let mut cfg = Config { lights: vec![], mode: Mode::Auto, speed: 0.8, ..Default::default() };
+        for address in [1, 7] {
+            let reach = Reach { pan: [60, 180], tilt: [100, 150] };
+            cfg.lights.push(Light { name: String::new(), address, channels: vec![Pan, Tilt, Dimmer, Red, Green, Blue], colour: [0; 3], reach });
+        }
+        let (mut e, mut a) = (Engine::default(), AudioState::default());
+        let t = track();
+        let (mut seen, mut first) = (std::collections::BTreeSet::new(), None);
+        for f in 0..600 {
+            if f % 30 == 0 {
+                a.beats += 1;
+            }
+            a.working = true;
+            let looks = e.step(1.0 / 60.0, &cfg, Some(&t), &a, false, None);
+            let d = render_aimed(&cfg.lights, &looks, e.aim());
+            for l in 0..2 {
+                assert!((60..=180).contains(&d[l * 6]) && (100..=150).contains(&d[l * 6 + 1]), "head {l} left its limits: {:?}", &d[l * 6..l * 6 + 2]);
+            }
+            seen.insert(d[0]);
+            first.get_or_insert(d[0]);
+            assert_ne!(d[0] / 4 == d[6] / 4 && f > 200 && f % 30 == 29, true, "neighbours point the same way");
+        }
+        assert!(seen.len() > 10, "the head should move to new places with the music");
     }
 
     #[test]
@@ -586,7 +671,7 @@ mod tests {
         let mut cfg = Config { lights: vec![], ..Default::default() };
         for ch in kinds {
             let address = cfg.next_address(ch.len()).unwrap();
-            cfg.lights.push(Light { name: String::new(), address, channels: ch.to_vec(), colour: [0; 3] });
+            cfg.lights.push(Light { name: String::new(), address, channels: ch.to_vec(), colour: [0; 3], reach: Reach::default() });
         }
         assert_eq!(cfg.lights.iter().map(|l| l.address).collect::<Vec<_>>(), [1, 5, 13, 17]);
         assert!((0..4).all(|i| cfg.address_problem(i).is_none()));

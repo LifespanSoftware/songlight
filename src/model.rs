@@ -18,6 +18,10 @@ pub enum Role {
     White,
     Amber,
     Uv,
+    /// Where a moving head points sideways. Follows the music, within the light's limits.
+    Pan,
+    /// Where a moving head points up and down.
+    Tilt,
     /// Always sends the same value (strobe off, pan and tilt centred, and so on).
     Fixed(u8),
 }
@@ -32,11 +36,13 @@ impl Role {
             Role::White => "White",
             Role::Amber => "Amber",
             Role::Uv => "UV",
+            Role::Pan => "Pan",
+            Role::Tilt => "Tilt",
             Role::Fixed(_) => "Fixed",
         }
     }
-    pub const ALL: [Role; 8] = [
-        Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Amber, Role::Uv, Role::Fixed(0),
+    pub const ALL: [Role; 10] = [
+        Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Amber, Role::Uv, Role::Pan, Role::Tilt, Role::Fixed(0),
     ];
 }
 
@@ -49,6 +55,7 @@ pub const PRESETS: &[(&str, &[Role])] = &[
     ("RGBWA + UV, 6 channels", &[Red, Green, Blue, White, Amber, Uv]),
     ("Dimmer + RGB par, 7 channels", &[Dimmer, Red, Green, Blue, Fixed(0), Fixed(0), Fixed(0)]),
     ("Dimmer + RGBW par, 8 channels", &[Dimmer, Red, Green, Blue, White, Fixed(0), Fixed(0), Fixed(0)]),
+    ("Moving head: pan, tilt, dimmer + RGB, 6 channels", &[Pan, Tilt, Dimmer, Red, Green, Blue]),
 ];
 
 pub fn preset_name(ch: &[Role]) -> Option<&'static str> {
@@ -63,6 +70,22 @@ pub struct Light {
     pub channels: Vec<Role>,
     /// Colour used in Colour mode.
     pub colour: Rgb,
+    /// How far a moving head may turn.
+    #[serde(default)]
+    pub reach: Reach,
+}
+
+/// The lowest and highest DMX values sent for pan and tilt, so a head never hits a wall or the ceiling.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Reach {
+    pub pan: [u8; 2],
+    pub tilt: [u8; 2],
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Reach { pan: [0, 255], tilt: [0, 255] }
+    }
 }
 
 impl Light {
@@ -327,6 +350,7 @@ impl Config {
                 address: (1 + i * size) as u16,
                 channels: channels.to_vec(),
                 colour: [255, 120, 30],
+                reach: Reach::default(),
             })
             .collect()
     }
